@@ -39,6 +39,50 @@ export type Database = {
   }
   public: {
     Tables: {
+      integrations: {
+        Row: {
+          id: string
+          user_id: string
+          provider: Database["public"]["Enums"]["integration_provider"]
+          status: string
+          scopes: string[]
+          email: string | null
+          connected_at: string
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          provider: Database["public"]["Enums"]["integration_provider"]
+          status?: string
+          scopes?: string[]
+          email?: string | null
+          connected_at?: string
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          provider?: Database["public"]["Enums"]["integration_provider"]
+          status?: string
+          scopes?: string[]
+          email?: string | null
+          connected_at?: string
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "integrations_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       behavioral_constraints: {
         Row: {
           id: string
@@ -416,6 +460,7 @@ export type Database = {
       }
     }
     Enums: {
+      integration_provider: "gmail" | "google_calendar" | "outlook"
       entity_profile_type: "person" | "place" | "project" | "thing" | "resource"
       message_role: "user" | "assistant"
       recurrence_type:
@@ -557,6 +602,7 @@ export const Constants = {
   },
   public: {
     Enums: {
+      integration_provider: ["gmail", "google_calendar", "outlook"],
       entity_profile_type: ["person", "place", "project", "thing", "resource"],
       message_role: ["user", "assistant"],
       recurrence_type: [
