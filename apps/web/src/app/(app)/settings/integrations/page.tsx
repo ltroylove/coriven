@@ -1,15 +1,16 @@
 import { createAuthServerClient } from '@/lib/supabase/auth-server'
 import { ProviderRow } from '@/components/integrations/provider-row'
-import type { ProviderRowProps } from '@/components/integrations/provider-row'
 import Link from 'next/link'
+import type { IntegrationProvider } from '@personal-assistant/types'
 
-type ProviderConfig = {
-  provider: ProviderRowProps['provider']
+// The three user-facing providers shown on this page.
+// outlook_calendar piggybacks on the Outlook OAuth connection and is omitted
+// from this UI — it shares the same Nango connection as outlook.
+const USER_FACING_PROVIDERS: {
+  provider: IntegrationProvider
   label: string
   description: string
-}
-
-const PROVIDERS: ProviderConfig[] = [
+}[] = [
   {
     provider: 'gmail',
     label: 'Gmail',
@@ -18,12 +19,14 @@ const PROVIDERS: ProviderConfig[] = [
   {
     provider: 'outlook',
     label: 'Outlook',
-    description: 'Read and send email via your Microsoft Outlook account.',
+    description:
+      'Read and send email via your Microsoft Outlook account (includes Outlook Calendar).',
   },
   {
     provider: 'google_calendar',
     label: 'Google Calendar',
-    description: 'Read calendar events and (with approval) create or update them.',
+    description:
+      'Read calendar events and (with approval) create or update them.',
   },
 ]
 
@@ -34,11 +37,12 @@ export default async function IntegrationsPage() {
   } = await supabase.auth.getUser()
 
   // Fetch the user's integration rows (RLS-enforced — only own rows returned).
-  // We select only non-sensitive fields; no token data is present in this table.
+  // Selecting only non-sensitive display fields; nango_connection_id is excluded
+  // from the page payload — it is an internal reference, not needed for display.
   const { data: rows } = user
     ? await supabase
         .from('integrations')
-        .select('provider, status, scopes, email, connected_at')
+        .select('provider, scopes, connected_at')
         .eq('user_id', user.id)
     : { data: null }
 
@@ -61,7 +65,7 @@ export default async function IntegrationsPage() {
       </div>
       <p className="text-sm text-gray-500 mb-8">
         Connect your accounts so Coriven can read and act on your behalf. OAuth
-        tokens are managed securely via Nango and never stored in plaintext.
+        tokens are managed securely by Nango and never stored in Coriven.
       </p>
 
       <section aria-label="Provider connections">
@@ -69,11 +73,8 @@ export default async function IntegrationsPage() {
           Connected accounts
         </h2>
         <div className="space-y-3">
-          {PROVIDERS.map(({ provider, label, description }) => {
+          {USER_FACING_PROVIDERS.map(({ provider, label, description }) => {
             const row = integrationMap.get(provider)
-            const status = row
-              ? (row.status as ProviderRowProps['status'])
-              : 'disconnected'
 
             return (
               <ProviderRow
@@ -81,8 +82,7 @@ export default async function IntegrationsPage() {
                 provider={provider}
                 label={label}
                 description={description}
-                status={status}
-                email={row?.email ?? null}
+                isConnected={!!row}
                 connectedAt={row?.connected_at ?? null}
                 grantedScopes={row?.scopes ?? []}
               />
@@ -94,7 +94,7 @@ export default async function IntegrationsPage() {
       <p className="text-xs text-gray-600 mt-6 leading-relaxed">
         Disconnecting revokes Coriven&apos;s access at the provider level. You
         can reconnect at any time. Scopes shown are the minimum required for
-        Coriven to function.
+        each integration to function.
       </p>
     </div>
   )

@@ -9,27 +9,23 @@ vi.mock('@/lib/supabase/auth-server', () => ({
 
 // Stub env vars required by the module before any import.
 vi.stubEnv('NANGO_SECRET_KEY', 'test-secret-key')
-vi.stubEnv('NEXT_PUBLIC_NANGO_HOST', 'https://nango.test')
+vi.stubEnv('NANGO_HOST', 'https://nango.test')
 
 // ─── Shared Nango instance mock ──────────────────────────────────────────────
 // We expose a mutable object that tests can reconfigure per case.
 const nangoMethods = {
   createConnectSession: vi.fn(),
-  getConnection: vi.fn(),
   deleteConnection: vi.fn(),
 }
 
 vi.mock('@nangohq/node', () => {
-  // Return a class whose constructor always produces nangoMethods.
-  // Using a real class here avoids the "not a constructor" error.
+  // Use a real class so `new Nango(...)` doesn't throw "not a constructor".
   class NangoMock {
     createConnectSession: typeof nangoMethods.createConnectSession
-    getConnection: typeof nangoMethods.getConnection
     deleteConnection: typeof nangoMethods.deleteConnection
 
     constructor() {
       this.createConnectSession = nangoMethods.createConnectSession
-      this.getConnection = nangoMethods.getConnection
       this.deleteConnection = nangoMethods.deleteConnection
     }
   }
@@ -91,6 +87,20 @@ describe('createConnectSession', () => {
     expect(result).toEqual({ token: 'sess-tok-123' })
   })
 
+  it('accepts all four valid providers', async () => {
+    vi.mocked(createAuthServerClient).mockResolvedValue(
+      makeAuthClient('user-1') as never,
+    )
+    nangoMethods.createConnectSession.mockResolvedValue({
+      data: { token: 'tok', connect_link: '', expires_at: '' },
+    })
+    const { createConnectSession } = await import('../integrations')
+    for (const p of ['gmail', 'outlook', 'google_calendar', 'outlook_calendar']) {
+      const r = await createConnectSession(p)
+      expect(r.token).toBe('tok')
+    }
+  })
+
   it('returns generic error when Nango call fails', async () => {
     vi.mocked(createAuthServerClient).mockResolvedValue(
       makeAuthClient('user-1') as never,
@@ -138,7 +148,7 @@ describe('recordConnection', () => {
     expect(result).toEqual({ error: 'Connection ID mismatch' })
   })
 
-  it('upserts integration row on success', async () => {
+  it('upserts integration row with canonical schema on success', async () => {
     const mockUpsert = vi.fn().mockResolvedValue({ error: null })
     const client = {
       auth: {
@@ -149,7 +159,6 @@ describe('recordConnection', () => {
       from: vi.fn().mockReturnValue({ upsert: mockUpsert }),
     }
     vi.mocked(createAuthServerClient).mockResolvedValue(client as never)
-    nangoMethods.getConnection.mockResolvedValue({ connection_config: {} })
 
     const { recordConnection } = await import('../integrations')
     const result = await recordConnection('gmail', 'user-1')
@@ -158,7 +167,7 @@ describe('recordConnection', () => {
       expect.objectContaining({
         user_id: 'user-1',
         provider: 'gmail',
-        status: 'active',
+        nango_connection_id: 'user-1',
         scopes: ['gmail.readonly', 'gmail.send'],
       }),
       expect.any(Object),
@@ -176,7 +185,6 @@ describe('recordConnection', () => {
       from: vi.fn().mockReturnValue({ upsert: mockUpsert }),
     }
     vi.mocked(createAuthServerClient).mockResolvedValue(client as never)
-    nangoMethods.getConnection.mockResolvedValue({ connection_config: {} })
 
     const { recordConnection } = await import('../integrations')
     const result = await recordConnection('gmail', 'user-1')
@@ -210,7 +218,7 @@ describe('disconnectProvider', () => {
     expect(result).toEqual({ error: 'Invalid provider' })
   })
 
-  it('deletes Nango connection then DB row on success', async () => {
+  it('deletes Nango connection (using canonical config key) then DB row on success', async () => {
     const mockEqChain = vi.fn().mockResolvedValue({ error: null })
     const mockEq = vi.fn().mockReturnValue({ eq: mockEqChain })
     const mockDelete = vi.fn().mockReturnValue({ eq: mockEq })
@@ -228,7 +236,8 @@ describe('disconnectProvider', () => {
     const { disconnectProvider } = await import('../integrations')
     const result = await disconnectProvider('gmail')
     expect(result).toEqual({})
-    expect(nangoMethods.deleteConnection).toHaveBeenCalledWith('gmail', 'user-1')
+    // Canonical config key for gmail is 'google-mail' (per PROVIDER_CONFIG_KEYS).
+    expect(nangoMethods.deleteConnection).toHaveBeenCalledWith('google-mail', 'user-1')
     expect(mockDelete).toHaveBeenCalled()
   })
 
@@ -247,7 +256,7 @@ describe('disconnectProvider', () => {
     const { disconnectProvider } = await import('../integrations')
     const result = await disconnectProvider('gmail')
     expect(result.error).toMatch(/failed to revoke/i)
-    // from() should never have been called since we bail early.
+    // from() must never be called — DB row preserved.
     expect(client.from).not.toHaveBeenCalled()
   })
 
@@ -270,5 +279,25 @@ describe('disconnectProvider', () => {
     const result = await disconnectProvider('gmail')
     expect(result).toEqual({})
     expect(mockDelete).toHaveBeenCalled()
+  })
+
+  it('returns error when DB delete fails', async () => {
+    const mockEqChain = vi.fn().mockResolvedValue({ error: { message: 'DB write error' } })
+    const mockEq = vi.fn().mockReturnValue({ eq: mockEqChain })
+    const mockDelete = vi.fn().mockReturnValue({ eq: mockEq })
+    const client = {
+      auth: {
+        getUser: vi.fn().mockResolvedValue({
+          data: { user: { id: 'user-1', email: 'user-1@test.com' } },
+        }),
+      },
+      from: vi.fn().mockReturnValue({ delete: mockDelete }),
+    }
+    vi.mocked(createAuthServerClient).mockResolvedValue(client as never)
+    nangoMethods.deleteConnection.mockResolvedValue(undefined)
+
+    const { disconnectProvider } = await import('../integrations')
+    const result = await disconnectProvider('gmail')
+    expect(result.error).toMatch(/failed to remove/i)
   })
 })
