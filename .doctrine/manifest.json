@@ -9,11 +9,12 @@
     "repo": "ltroylove/coriven"
   },
   "commands": {
-    "build": "npm run build",
+    "install": "npm ci",
+    "build": "npm run typecheck",
     "lint": "npm run lint",
     "test": "npm test",
     "testRelease": null,
-    "testFiles": null,
+    "testFiles": "npx vitest run {files}",
     "start": null
   },
   "scopeGuard": {
