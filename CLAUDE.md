@@ -25,9 +25,10 @@ Feature → `development` → `main`.
 
 - `supabase/migrations/**`: a migration may be written and proved on the local stack, but only the
   operator applies it to production. Never edit a migration that has been applied; fix forward in
-  a new file. Never run `npx supabase db push`: it pushes to the linked production project.
-- `.env*`: never read, written or committed. `.env.example` is the template and lists every
-  variable.
+  a new file. Only the operator runs `npx supabase db push`: it pushes to the linked production
+  project.
+- `.env`, `.env.local` and every other `.env*` file except `.env.example`: never read, written or
+  committed. `.env.example` is the committed template and lists every variable.
 - `apps/tray/dist/config.js`: the tray's local configuration. Never committed.
 - Production Supabase, Vercel settings and deployments are the operator's.
 

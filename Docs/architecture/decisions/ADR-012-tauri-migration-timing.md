@@ -13,7 +13,7 @@ product:
 tags: [tray, tauri, node-daemon, removal]
 relateddocuments:
   - "Docs/archive/2026-12-02-consolidation/implementation/_main/completed/epic-1-foundation-closeout.md"
-  - "Docs/architecture/decisions/ADR-003 (in 04-Architecture.md)"
+  - "Docs/architecture/_main/04-Architecture.md (ADR-003)"
 ---
 
 # ADR-012: Remove the Node.js Tray; Tauri Is the Only Tray

@@ -9,7 +9,8 @@ The rules a review should hold every change to:
   messages, fixtures, test accounts or documents. Test data is made up.
 - **Tests make no live AI calls.** Anthropic and OpenAI clients are mocked.
 - **Paths that need the operator:** `supabase/migrations/**` is written but applied to production
-  only by the operator, and an applied migration is never edited; `.env*` is never read or
-  committed; `apps/tray/dist/config.js` is never committed.
+  only by the operator, and an applied migration is never edited; every `.env*` file except the
+  committed template `.env.example` is never read or committed; `apps/tray/dist/config.js` is
+  never committed.
 - **Branch flow:** feature → `development` → `main`. Pull requests target `development`; only the
   operator merges into `main`.

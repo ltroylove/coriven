@@ -12,7 +12,7 @@ product:
 tags: [tray, tauri, desktop, scheduling, windows, signing]
 relateddocuments:
   - "Docs/archive/2026-12-02-consolidation/implementation/_main/completed/epic-6-tauri-tray.md"
-  - "Docs/architecture/decisions/ADR-003 (in 04-Architecture.md)"
+  - "Docs/architecture/_main/04-Architecture.md (ADR-003)"
   - "Docs/architecture/decisions/ADR-012-tauri-migration-timing.md"
 ---
 
