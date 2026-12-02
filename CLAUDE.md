@@ -48,6 +48,12 @@ can run beside another project's stack on the default ports. `npx supabase start
 empty and applies all 30 migrations; `npx supabase stop` stops it. A command to run the app
 against it (`npm run dev:local`) is item E-4 in `Docs/open-work.md`.
 
+**Ports.** Coriven's local ports are 3200–3209 for the app and 54420–54429 for Supabase; port 3000
+is no app's. The slots: 3200 is `npm run dev:local` (the test slot, where Doctrine Tester points),
+3201 is `npm run dev`, 3202 a local production build, 3203 a Playwright `webServer`. Until E-4
+lands, `npm run dev` still serves on Next's default, 3000, and the auth redirect URLs in
+`supabase/config.toml` still name 3000.
+
 ## Project structure
 
 ```

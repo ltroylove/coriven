@@ -221,13 +221,24 @@ Goal: Coriven runs somewhere real, and somewhere safe for tests. It can run alon
 
 - **What:** modelled on PrepForge's `scripts/local/`. `dev:local` reads the local stack's keys from
   `supabase status`, refuses any address that is not local, blanks the Anthropic and Nango
-  variables, and serves on a fixed port. `db:local:users` seeds made-up test accounts. Then set
+  variables, and serves on port **3200**. `db:local:users` seeds made-up test accounts. Then set
   `commands.start` in `.doctrine/manifest.json` to `npm run dev:local`.
+  - **Ports**, from the ports schedule (Coriven is index 2): 3200 is the test slot
+    (`dev:local`, where Tester's environment points), `npm run dev` moves from Next's default 3000
+    to **3201**, a local production build (`next build`, then `next start`) uses **3202**, and a
+    Playwright `webServer`, if a suite ever starts its own, uses **3203**. The Supabase stack keeps
+    54420–54429.
+  - **`supabase/config.toml`:** set `[auth] site_url` and `additional_redirect_urls` to
+    `http://127.0.0.1:3200` (today `http://127.0.0.1:3000` and `https://127.0.0.1:3000`), and
+    `[edge_runtime] inspector_port` to **54428** (today 8083, which clashes with another project's
+    local stack).
 - **Why:** Developer and Tester need the app running against a database where a mistake costs
-  nothing.
-- **Rests on:** plan, Phase 3 step 4.
-- **Done when:** both run against a fresh `npx supabase start`, a seeded account can sign in, and
-  pointing `dev:local` at a non-local address fails.
+  nothing, on ports no other local app claims.
+- **Rests on:** plan, Phase 3 step 4; the ports schedule in `ltroylove/doctrine-studio`
+  (`docs/ports_schedule/ports.md`).
+- **Done when:** both run against a fresh `npx supabase start`, a seeded account can sign in at
+  `http://127.0.0.1:3200`, pointing `dev:local` at a non-local address fails, `npm run dev` serves
+  on 3201, and the three `config.toml` values above are set.
 
 ## Phase 4: the CLI and Claude Code
 
