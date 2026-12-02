@@ -81,5 +81,7 @@ describe('loadMemoryContext', () => {
     const ctx = await loadMemoryContext('user-1', 'anything')
 
     expect(ctx).toEqual({ entityProfiles: [], memories: [], summaries: [], userContext: null, source: 'inline' })
+    expect(readSentinelPackageFromSupabase).toHaveBeenCalledWith('user-1')
+    expect(assembleContext).toHaveBeenCalledWith('user-1', 'anything')
   })
 })

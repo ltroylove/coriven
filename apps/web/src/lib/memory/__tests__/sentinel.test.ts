@@ -134,12 +134,18 @@ describe('runSentinel package write', () => {
   })
 })
 
-function makeSentinelContextReadMock(result: () => Promise<unknown>) {
+// Reads user-1's package through a sentinel_context query that settles with `result`.
+async function readPackageWith(result: () => Promise<unknown>) {
   const maybeSingle = vi.fn(result)
   const eq = vi.fn().mockReturnValue({ maybeSingle })
   const select = vi.fn().mockReturnValue({ eq })
   const from = vi.fn().mockReturnValue({ select })
-  return { client: { from }, from, select, eq }
+  const { createServiceClient } = await import('@/lib/supabase/server')
+  vi.mocked(createServiceClient).mockReturnValue({ from } as never)
+
+  const { readSentinelPackageFromSupabase } = await import('../sentinel')
+  const value = await readSentinelPackageFromSupabase('user-1')
+  return { value, from, eq }
 }
 
 describe('readSentinelPackageFromSupabase', () => {
@@ -155,46 +161,30 @@ describe('readSentinelPackageFromSupabase', () => {
 
   it('AC2: returns the stored package when built_at is within 24 hours', async () => {
     const pkg = freshPackage()
-    const mock = makeSentinelContextReadMock(async () => ({
+    const { value, from, eq } = await readPackageWith(async () => ({
       data: { package: pkg, built_at: new Date(Date.now() - 60 * 60 * 1000).toISOString() },
     }))
-    const { createServiceClient } = await import('@/lib/supabase/server')
-    vi.mocked(createServiceClient).mockReturnValue(mock.client as never)
-
-    const { readSentinelPackageFromSupabase } = await import('../sentinel')
-    await expect(readSentinelPackageFromSupabase('user-1')).resolves.toEqual(pkg)
-    expect(mock.from).toHaveBeenCalledWith('sentinel_context')
-    expect(mock.eq).toHaveBeenCalledWith('user_id', 'user-1')
+    expect(value).toEqual(pkg)
+    expect(from).toHaveBeenCalledWith('sentinel_context')
+    expect(eq).toHaveBeenCalledWith('user_id', 'user-1')
   })
 
   it('AC2: returns null for a package older than 24 hours', async () => {
-    const mock = makeSentinelContextReadMock(async () => ({
+    const { value } = await readPackageWith(async () => ({
       data: { package: freshPackage(), built_at: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString() },
     }))
-    const { createServiceClient } = await import('@/lib/supabase/server')
-    vi.mocked(createServiceClient).mockReturnValue(mock.client as never)
-
-    const { readSentinelPackageFromSupabase } = await import('../sentinel')
-    await expect(readSentinelPackageFromSupabase('user-1')).resolves.toBeNull()
+    expect(value).toBeNull()
   })
 
   it('AC2: returns null for a missing row', async () => {
-    const mock = makeSentinelContextReadMock(async () => ({ data: null }))
-    const { createServiceClient } = await import('@/lib/supabase/server')
-    vi.mocked(createServiceClient).mockReturnValue(mock.client as never)
-
-    const { readSentinelPackageFromSupabase } = await import('../sentinel')
-    await expect(readSentinelPackageFromSupabase('user-1')).resolves.toBeNull()
+    const { value } = await readPackageWith(async () => ({ data: null }))
+    expect(value).toBeNull()
   })
 
   it('AC2: returns null when the query throws', async () => {
-    const mock = makeSentinelContextReadMock(async () => {
+    const { value } = await readPackageWith(async () => {
       throw new Error('db down')
     })
-    const { createServiceClient } = await import('@/lib/supabase/server')
-    vi.mocked(createServiceClient).mockReturnValue(mock.client as never)
-
-    const { readSentinelPackageFromSupabase } = await import('../sentinel')
-    await expect(readSentinelPackageFromSupabase('user-1')).resolves.toBeNull()
+    expect(value).toBeNull()
   })
 })
