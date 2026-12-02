@@ -2,7 +2,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 vi.mock('@/lib/memory/sentinel', () => ({
-  readSentinelPackage: vi.fn(),
   readSentinelPackageFromSupabase: vi.fn(),
 }))
 
@@ -19,33 +18,28 @@ const MOCK_PKG = {
 }
 
 describe('loadMemoryContext', () => {
-  beforeEach(() => vi.resetModules())
-
-  it('Tier 1: returns Upstash package when available', async () => {
-    const { readSentinelPackage } = await import('@/lib/memory/sentinel')
-    vi.mocked(readSentinelPackage).mockResolvedValue(MOCK_PKG as never)
-
-    const { loadMemoryContext } = await import('../context-loader')
-    const ctx = await loadMemoryContext('user-1', 'coffee')
-
-    expect(ctx.source).toBe('upstash')
-    expect(ctx.entityProfiles).toHaveLength(1)
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
   })
 
-  it('Tier 2: falls back to Supabase when Upstash returns null', async () => {
-    const { readSentinelPackage, readSentinelPackageFromSupabase } = await import('@/lib/memory/sentinel')
-    vi.mocked(readSentinelPackage).mockResolvedValue(null)
+  it('AC3: returns the sentinel_context package with source supabase, without inline assembly', async () => {
+    const { readSentinelPackageFromSupabase } = await import('@/lib/memory/sentinel')
     vi.mocked(readSentinelPackageFromSupabase).mockResolvedValue(MOCK_PKG as never)
+    const { assembleContext } = await import('@/lib/memory/context')
 
     const { loadMemoryContext } = await import('../context-loader')
     const ctx = await loadMemoryContext('user-1', 'coffee')
 
     expect(ctx.source).toBe('supabase')
+    expect(ctx.entityProfiles).toHaveLength(1)
+    expect(ctx.memories).toHaveLength(1)
+    expect(readSentinelPackageFromSupabase).toHaveBeenCalledWith('user-1')
+    expect(assembleContext).not.toHaveBeenCalled()
   })
 
-  it('Tier 3: falls back to inline when both return null', async () => {
-    const { readSentinelPackage, readSentinelPackageFromSupabase } = await import('@/lib/memory/sentinel')
-    vi.mocked(readSentinelPackage).mockResolvedValue(null)
+  it('AC4: falls back to inline assembly when sentinel_context returns null', async () => {
+    const { readSentinelPackageFromSupabase } = await import('@/lib/memory/sentinel')
     vi.mocked(readSentinelPackageFromSupabase).mockResolvedValue(null)
 
     const { assembleContext } = await import('@/lib/memory/context')
@@ -57,11 +51,27 @@ describe('loadMemoryContext', () => {
     const ctx = await loadMemoryContext('user-1', 'anything')
 
     expect(ctx.source).toBe('inline')
+    expect(assembleContext).toHaveBeenCalledWith('user-1', 'anything')
   })
 
-  it('Tier 3: returns empty context when inline assembly also fails', async () => {
-    const { readSentinelPackage, readSentinelPackageFromSupabase } = await import('@/lib/memory/sentinel')
-    vi.mocked(readSentinelPackage).mockResolvedValue(null)
+  it('AC4: falls back to inline assembly when the sentinel_context read rejects', async () => {
+    const { readSentinelPackageFromSupabase } = await import('@/lib/memory/sentinel')
+    vi.mocked(readSentinelPackageFromSupabase).mockRejectedValue(new Error('db down'))
+
+    const { assembleContext } = await import('@/lib/memory/context')
+    vi.mocked(assembleContext).mockResolvedValue({
+      entityProfiles: [], memories: [], summaries: [], userContext: null,
+    })
+
+    const { loadMemoryContext } = await import('../context-loader')
+    const ctx = await loadMemoryContext('user-1', 'anything')
+
+    expect(ctx.source).toBe('inline')
+    expect(assembleContext).toHaveBeenCalledWith('user-1', 'anything')
+  })
+
+  it('AC4: returns the empty inline context when inline assembly also fails', async () => {
+    const { readSentinelPackageFromSupabase } = await import('@/lib/memory/sentinel')
     vi.mocked(readSentinelPackageFromSupabase).mockResolvedValue(null)
 
     const { assembleContext } = await import('@/lib/memory/context')
@@ -70,7 +80,6 @@ describe('loadMemoryContext', () => {
     const { loadMemoryContext } = await import('../context-loader')
     const ctx = await loadMemoryContext('user-1', 'anything')
 
-    expect(ctx.source).toBe('inline')
-    expect(ctx.entityProfiles).toEqual([])
+    expect(ctx).toEqual({ entityProfiles: [], memories: [], summaries: [], userContext: null, source: 'inline' })
   })
 })

@@ -82,8 +82,8 @@ Pick the client by who is acting:
 - `apps/web` runs in the `node` environment by default; component tests opt in with a
   `// @vitest-environment jsdom` pragma and use Testing Library with jest-dom matchers.
 - Modules are mocked with `vi.mock` before importing the code under test, then typed with
-  `vi.mocked`. Supabase is mocked as a chainable query builder; Anthropic, OpenAI, Nango and
-  Upstash are always mocked.
+  `vi.mocked`. Supabase is mocked as a chainable query builder; Anthropic, OpenAI and Nango
+  are always mocked.
 - Route tests build a `Request` directly and call the exported handler (`GET(request)`), setting
   and clearing `process.env` values such as `CRON_SECRET` in `beforeEach`/`afterEach`.
 - Tests are named for behaviour (`returns 401 when Authorization header is missing`). Many carry

@@ -27,8 +27,6 @@ The repository is an npm workspaces monorepo (`apps/*`, `packages/*`).
 - **Anthropic** (`@anthropic-ai/sdk`): `claude-sonnet-4-6` for chat, `claude-haiku-4-5-20251001`
   for memory extraction and other cheap calls (`apps/web/src/lib/anthropic.ts`).
 - **OpenAI**: embeddings for memory search (`apps/web/src/lib/memory/embedding.ts`).
-- **Upstash Redis**: optional cache for the memory context package; skipped when its variables are
-  unset. `Docs/open-work.md` (S-8, decision 005) plans to remove it.
 - **Nango**: OAuth connections for email and calendar providers (`apps/web/src/lib/integrations/nango.ts`).
   Out of scope for current work, but the code is live.
 - **Vercel**: hosting and the crons in `vercel.json`.
@@ -40,7 +38,7 @@ Browser ──cookie session──▶ apps/web (pages, Server Actions, /api/chat
                                │  chat engine ─▶ Anthropic (tool use loop)
                                │       └─▶ tool handlers ─▶ Supabase (RLS tables)
                                │  Sentinel (after each message) ─▶ Haiku + OpenAI ─▶ memory tables
-                               │                                  └─▶ sentinel_context (+ Upstash)
+                               │                                  └─▶ sentinel_context
 Vercel Cron ──CRON_SECRET──▶ /api/cron/* ─▶ lib/jobs, lib/email, lib/calendar ─▶ Supabase, Nango
 Tray ──Bearer JWT──▶ /api/tasks/due, /api/briefing/*, /api/approvals/pending, /api/patterns/*
 ```
@@ -62,7 +60,5 @@ the current plan and wins where they disagree. Against the code:
 - The architecture names an **n8n worker**, **Stripe**, and `DATA_ENCRYPTION_KEY`,
   `N8N_WEBHOOK_*` and `STRIPE_*` variables. None of them appears in `apps/` or `packages/`.
   Approved actions call providers directly through Nango tokens (`lib/approvals/executors/`).
-- The architecture treats **Upstash** as the primary context read; the code treats it as optional
-  and falls back to the `sentinel_context` table, then to inline assembly.
 - The tray's `README.md` says **Open App** defaults to `http://localhost:3000`; `lib.rs` defaults to
   `https://coriven.app` unless `CORIVEN_WEB_URL` is set.

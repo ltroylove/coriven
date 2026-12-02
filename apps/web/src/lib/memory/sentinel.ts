@@ -5,18 +5,7 @@ import { assembleContext } from '@/lib/memory/context'
 import type { Json } from '@/types/supabase'
 import type { SentinelPackage } from '@personal-assistant/types'
 
-const SENTINEL_TTL_SECONDS = 86400
-const SENTINEL_KEY_PREFIX = 'sentinel:context:'
 const MIN_MESSAGE_LENGTH = 10
-
-// Lazy Upstash client — avoids breaking builds/tests when vars are absent
-async function getRedisClient() {
-  const url = process.env.UPSTASH_REDIS_REST_URL
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN
-  if (!url || !token) return null
-  const { Redis } = await import('@upstash/redis')
-  return new Redis({ url, token })
-}
 
 export type MessageRole = 'user' | 'assistant'
 
@@ -73,8 +62,7 @@ export async function runSentinel(
       built_at: new Date().toISOString(),
     }
 
-    // Step 5: Dual write — Upstash + Supabase
-    await writePackageToUpstash(userId, pkg)
+    // Step 5: Write the package to sentinel_context, its only store
     await writePackageToSupabase(userId, pkg)
   } catch (err) {
     console.error('[sentinel] Unhandled error', { userId, err })
@@ -117,22 +105,7 @@ Return ONLY valid JSON (no markdown, no explanation) matching:
   }
 }
 
-// ── Package writes ───────────────────────────────────────────────────────────
-
-async function writePackageToUpstash(userId: string, pkg: unknown): Promise<void> {
-  try {
-    const redis = await getRedisClient()
-    if (!redis) {
-      if (process.env.NODE_ENV === 'development') {
-        console.debug('[sentinel] Upstash not configured — skipping cache write')
-      }
-      return
-    }
-    await redis.set(`${SENTINEL_KEY_PREFIX}${userId}`, JSON.stringify(pkg), { ex: SENTINEL_TTL_SECONDS })
-  } catch (err) {
-    console.warn('[sentinel] Upstash write failed', { event: 'sentinel_upstash_write_fail', userId, err })
-  }
-}
+// ── Package write ────────────────────────────────────────────────────────────
 
 async function writePackageToSupabase(userId: string, pkg: unknown): Promise<void> {
   try {
@@ -146,24 +119,9 @@ async function writePackageToSupabase(userId: string, pkg: unknown): Promise<voi
   }
 }
 
-// ── Package reads ────────────────────────────────────────────────────────────
+// ── Package read ─────────────────────────────────────────────────────────────
 
 const SENTINEL_PACKAGE_MAX_AGE_MS = 24 * 60 * 60 * 1000 // 24h
-
-export async function readSentinelPackage(userId: string): Promise<SentinelPackage | null> {
-  try {
-    const redis = await getRedisClient()
-    if (!redis) return null
-    const raw = await redis.get(`${SENTINEL_KEY_PREFIX}${userId}`)
-    if (!raw) return null
-    const pkg = typeof raw === 'string' ? JSON.parse(raw) : raw
-    if (!isValidPackage(pkg)) return null
-    return pkg as SentinelPackage
-  } catch (err) {
-    console.warn('[sentinel] Upstash read failed', { event: 'sentinel_read_upstash_fail', userId, err })
-    return null
-  }
-}
 
 export async function readSentinelPackageFromSupabase(userId: string): Promise<SentinelPackage | null> {
   try {
