@@ -68,8 +68,10 @@ These constrain the work below.
 
 | Id | Decision | Why it is open |
 |---|---|---|
-| **Q-1** | Reuse the linked Supabase project, or create a new one. | The plan assumed the old project was gone. PR #27 found it linked and reachable, with all 30 migrations applied (`supabase migration list --linked`, 2026-12-02). Gates E-1. |
-| **Q-2** | Keep the icon rail, or go back to top navigation. | The plan lists the rail as "later, unless use shows a need", but Epic 9's Wave 9.1.1 already built it (`apps/web/src/components/layout/rail.tsx`). Settle it alongside U-1, since both change the shell. |
+| ~~Q-1~~ | **Settled (operator, 2026-12-02): reuse the linked project.** | It was paused, not deleted, and the operator restored it. Its data is kept, and all 30 migrations are applied. |
+| ~~Q-2~~ | **Settled (operator, 2026-12-02): keep the icon rail, with the chat docked on the right.** | The rail (Wave 9.1.1, `apps/web/src/components/layout/rail.tsx`) stays on the far left, the workspace sits in the middle, and the chat sits on the right. See U-1. |
+
+Nothing is waiting on the operator now.
 
 ## Where each item stands
 
@@ -194,8 +196,8 @@ Goal: Coriven runs somewhere real, and somewhere safe for tests. It can run alon
 
 ### E-1. Production Supabase (operator)
 
-- **What:** per Q-1, either confirm the linked project is usable, or create a new one, apply the
-  migrations and enable pgvector.
+- **What:** the linked project is reused (Q-1). Confirm it is usable: the operator signs in, and new
+  migrations are applied there only by the operator.
 - **Why:** the deployed app and the tray need a database.
 - **Rests on:** plan, Phase 3 step 1.
 - **Done when:** the operator can sign in against it and `supabase migration list` shows all
@@ -303,12 +305,14 @@ happens in Claude Code, so the fix is smaller.
 ### U-1. Dock the chat on the right (code)
 
 - **What:** today `apps/web/src/components/layout/workspace-panel.tsx` puts the chat on the left and
-  widens it to the full width when the panel closes. Make the workspace the main area and the chat
-  a column docked on the right that never moves or goes full width.
+  widens it to the full width when the panel closes. Change the layout, from left to right, to:
+  - the icon rail, kept as it is (Q-2);
+  - the workspace as the main area;
+  - the chat as a column docked on the right, which never moves or goes full width.
 - **Why:** the operator's decision of 2026-12-02. The web UI is now the place to look at things,
   with the chat beside it, not the main way of talking to Coriven.
-- **Rests on:** plan, Phase 5 ("Change"); brief, done-means 6. Settle Q-2 first.
-- **Done when:** every route renders with the chat on the right, the conversation survives
+- **Rests on:** plan, Phase 5 ("Change"); brief, done-means 6; Q-2.
+- **Done when:** every route renders as rail, then workspace, then chat, the conversation survives
   navigation, and a component test holds the order (no test covers the shell today).
 
 ### U-2. One conversation everywhere (verify)
@@ -359,7 +363,6 @@ happens in Claude Code, so the fix is smaller.
 
 | Item | Note |
 |---|---|
-| The icon rail | Already built; whether it stays is Q-2. |
 | `⌘K` command palette and shortcut map | Epic 9's Feature 9.3. |
 | A WCAG 2.1 AA audit as its own piece of work | Epic 9's Wave 9.5.2. New work should still meet AA as it is built. |
 | Responsive breakpoints | Epic 9's Wave 9.5.1. |
