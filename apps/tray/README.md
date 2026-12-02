@@ -133,7 +133,7 @@ To regenerate placeholders: `python3 apps/tray/gen_icons.py` (requires Pillow).
 
 ## Related docs
 
-- Wave spec: `docs/implementation/iterations/wave-6.1.1-tauri-shell-tray.md`
-- ADR-014: `docs/architecture/decisions/ADR-014-tauri-tray-windows-first.md`
-- ADR-003: `docs/architecture/_main/04-Architecture.md`
-- Blueprint §13: `docs/planning/2026-06-24-coriven-master-blueprint.md`
+- Wave spec: `Docs/archive/2026-12-02-consolidation/implementation/iterations/completed/wave-6.1.1-tauri-shell-tray.md`
+- ADR-014: `Docs/architecture/decisions/ADR-014-tauri-tray-windows-first.md`
+- ADR-003: `Docs/architecture/_main/04-Architecture.md`
+- Blueprint §13: `Docs/archive/2026-12-02-consolidation/planning/2026-06-24-coriven-master-blueprint.md`
