@@ -132,6 +132,7 @@ export async function approveAction(id: string): Promise<{ error?: string }> {
       actionType: item.action_type as ApprovalActionType,
       provider: item.provider as ApprovalProvider,
       status: 'approved',
+      source: 'approval',
       delegation: {
         user: user.id,
         actor: 'coriven',
@@ -206,6 +207,7 @@ export async function cancelAction(id: string): Promise<{ error?: string }> {
       actionType: item.action_type as ApprovalActionType,
       provider: item.provider as ApprovalProvider,
       status: 'cancelled',
+      source: 'approval',
       delegation: {
         user: user.id,
         actor: 'coriven',
@@ -288,6 +290,7 @@ export async function approveWithModifiedPayload(
       actionType: item.action_type as ApprovalActionType,
       provider: item.provider as ApprovalProvider,
       status: 'approved',
+      source: 'approval',
       delegation: {
         user: user.id,
         actor: 'coriven',

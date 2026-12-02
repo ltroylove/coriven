@@ -58,6 +58,7 @@ export async function createTask(input: CreateTaskInput) {
       description: input.description ?? null,
       priority: input.priority ?? 'medium',
       due_at: input.due_at ?? null,
+      source: 'web',
     })
     .select()
     .single()

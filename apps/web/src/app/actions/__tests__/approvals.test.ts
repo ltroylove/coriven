@@ -346,3 +346,67 @@ describe('approveWithModifiedPayload', () => {
     expect(result.error).toBeUndefined()
   })
 })
+
+// ---------------------------------------------------------------------------
+// The source of approval audit rows (S-2, issue #34)
+// ---------------------------------------------------------------------------
+
+describe('approval audit rows carry source approval', () => {
+  beforeEach(async () => {
+    vi.resetModules()
+    // The audit mock outlives resetModules; count only this test's calls.
+    const { writeAudit } = await import('@/lib/approvals/audit')
+    vi.mocked(writeAudit).mockClear()
+  })
+
+  const pendingItem = {
+    id: 'item-1',
+    user_id: 'user-1',
+    status: 'pending',
+    action_type: 'send_email',
+    provider: 'gmail',
+    payload: { to: 'a@example.com', subject: 'S', body: 'B' },
+  }
+
+  async function auditCalls() {
+    const { writeAudit } = await import('@/lib/approvals/audit')
+    return vi.mocked(writeAudit).mock.calls.map(c => c[0] as { status: string; source?: string })
+  }
+
+  it('AC8: approveAction writes its audit rows with source approval', async () => {
+    const { createAuthServerClient } = await import('@/lib/supabase/auth-server')
+    vi.mocked(createAuthServerClient).mockResolvedValue(makeSupabaseWithItem(pendingItem) as never)
+
+    const { approveAction } = await import('../approvals')
+    expect((await approveAction('item-1')).error).toBeUndefined()
+
+    const calls = await auditCalls()
+    expect(calls.map(c => c.status)).toContain('approved')
+    for (const call of calls) expect(call.source).toBe('approval')
+  })
+
+  it('AC8: cancelAction writes its audit row with source approval', async () => {
+    const { createAuthServerClient } = await import('@/lib/supabase/auth-server')
+    vi.mocked(createAuthServerClient).mockResolvedValue(makeSupabaseWithItem(pendingItem) as never)
+
+    const { cancelAction } = await import('../approvals')
+    expect((await cancelAction('item-1')).error).toBeUndefined()
+
+    const calls = await auditCalls()
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({ status: 'cancelled', source: 'approval' })
+  })
+
+  it('AC8: approveWithModifiedPayload writes its audit rows with source approval', async () => {
+    const { createAuthServerClient } = await import('@/lib/supabase/auth-server')
+    vi.mocked(createAuthServerClient).mockResolvedValue(makeSupabaseWithItem(pendingItem) as never)
+
+    const { approveWithModifiedPayload } = await import('../approvals')
+    const result = await approveWithModifiedPayload('item-1', { to: 'b@example.com', subject: 'S2', body: 'B2' })
+    expect(result.error).toBeUndefined()
+
+    const calls = await auditCalls()
+    expect(calls.length).toBeGreaterThan(0)
+    for (const call of calls) expect(call.source).toBe('approval')
+  })
+})

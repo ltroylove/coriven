@@ -91,6 +91,7 @@ under `src/`; `@/*` maps to `apps/web/src/*`.
 | `supabase/` | The client factories: `server.ts` (`createServiceClient`, service-role, server only), `auth-server.ts` (cookie session, RLS), `api-server.ts` (Bearer or cookie), `auth-client.ts` (browser), `client.ts` (anon). |
 | `security/egress.ts` | `neutralizeUntrustedOutput`, used on email content returned to the model. |
 | `surfaces/registry.ts` | The UI surfaces (rail entries, routes, which tools belong to each) and `surfaceForPathname`. |
+| `source.ts` | `WRITE_SOURCES` and `WriteSource`: the values allowed in `audit_log.source` and `tasks.source` (the chat, Claude Code, the web app, the tray, approvals, and one per cron route). A test keeps the migration's check constraints equal to it. |
 | `utils/timezone.ts`, `constants/patterns.ts`, `anthropic.ts` | Timezone helpers; pattern constants; the Anthropic client and model ids. |
 
 **`src/components/`**: React components by domain (`approvals`, `briefing`, `chat`, `constraints`,
@@ -146,6 +147,8 @@ that has been applied; fix forward in a new file.
   `behavioral_constraints`, `life_areas`, `goals`, `projects`, `daily_briefings`, `integrations`,
   `approval_queue`, `audit_log` (hardened to append-only), `email_metadata`, `calendar_events`,
   `meeting_briefs`, `followup_candidates`, `detected_patterns`.
+- `audit_log` and `tasks` carry a nullable `source`, checked against the values of
+  `WRITE_SOURCES` in `apps/web/src/lib/source.ts`; rows written before it have none.
 - Every table carries `user_id` referencing `auth.users.id` with row-level security on it (the
   project's rule, per `CLAUDE.md`). Some migrations only grant permissions or seed
   `tool_permissions` rows for newer tools.

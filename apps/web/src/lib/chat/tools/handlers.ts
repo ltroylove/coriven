@@ -18,11 +18,12 @@ import {
 } from '@/lib/memory/tools'
 import { validatePayload } from '@/lib/approvals/payload-validator'
 import { writeAudit } from '@/lib/approvals/audit'
+import type { WriteSource } from '@/lib/source'
 
 type HandlerResult = { content: string; is_error: boolean }
 type Input = Record<string, unknown>
 
-async function handleCreateTask(input: Input, userId: string): Promise<HandlerResult> {
+async function handleCreateTask(input: Input, userId: string, source?: WriteSource): Promise<HandlerResult> {
   const db = createServiceClient()
   const { data, error } = await db
     .from('tasks')
@@ -32,6 +33,7 @@ async function handleCreateTask(input: Input, userId: string): Promise<HandlerRe
       description: input.description ? String(input.description) : null,
       priority: (input.priority ?? 'medium') as TaskPriority,
       due_at: input.due_at ? String(input.due_at) : null,
+      source: source ?? null,
     })
     .select()
     .single()
@@ -454,7 +456,7 @@ async function handleGetEmailThread(input: Input, userId: string): Promise<Handl
   }
 }
 
-async function handleSubmitForApproval(input: Input, userId: string): Promise<HandlerResult> {
+async function handleSubmitForApproval(input: Input, userId: string, source?: WriteSource): Promise<HandlerResult> {
   try {
     const actionType = String(input.action_type ?? '').trim()
     const provider = String(input.provider ?? '').trim()
@@ -497,6 +499,7 @@ async function handleSubmitForApproval(input: Input, userId: string): Promise<Ha
       actionType,
       provider,
       status: 'proposed',
+      source,
       delegation: {
         user: userId,
         actor: 'coriven',
@@ -818,7 +821,8 @@ function formatWeeklyReviewForChat(content: WeeklyReviewContent, generatedDate: 
   return lines.join('\n')
 }
 
-const HANDLERS: Record<ToolName, (input: Input, userId: string) => Promise<HandlerResult>> = {
+/** A tool handler. Only the handlers that store a source (create_task, submit_for_approval) read the third argument. */
+const HANDLERS: Record<ToolName, (input: Input, userId: string, source?: WriteSource) => Promise<HandlerResult>> = {
   create_task: handleCreateTask,
   update_task: handleUpdateTask,
   list_tasks: handleListTasks,
@@ -851,11 +855,12 @@ export async function executeToolHandler(
   toolName: string,
   input: Input,
   userId: string,
+  source?: WriteSource,
 ): Promise<HandlerResult> {
   const handler = HANDLERS[toolName as ToolName]
   if (!handler) return { content: `Unknown tool: ${toolName}`, is_error: true }
   try {
-    return await handler(input, userId)
+    return await handler(input, userId, source)
   } catch (err) {
     return { content: `Tool error: ${String(err)}`, is_error: true }
   }

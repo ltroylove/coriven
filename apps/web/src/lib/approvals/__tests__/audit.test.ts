@@ -119,4 +119,41 @@ describe('writeAudit', () => {
     expect(delegation).not.toHaveProperty('access_token')
     expect(delegation).not.toHaveProperty('secret')
   })
+
+  describe('source (S-2, issue #34)', () => {
+    async function insertedRowFor(source?: 'claude-code') {
+      const { createServiceClient } = await import('@/lib/supabase/server')
+      const mockSingle = vi.fn().mockResolvedValue({ data: { id: 'audit-src' }, error: null })
+      const mockSelect = vi.fn().mockReturnValue({ single: mockSingle })
+      const mockInsert = vi.fn().mockReturnValue({ select: mockSelect })
+      vi.mocked(createServiceClient).mockReturnValue({
+        from: vi.fn().mockReturnValue({ insert: mockInsert }),
+      } as never)
+
+      const { writeAudit } = await import('../audit')
+      const result = await writeAudit({
+        userId: 'user-1',
+        approvalId: null,
+        actionType: 'create_task',
+        provider: 'coriven',
+        status: 'executed',
+        ...(source ? { source } : {}),
+        delegation: {
+          user: 'user-1',
+          actor: 'coriven',
+          connection: { provider: 'coriven', nango_connection_id: null },
+        },
+      })
+      expect(result.success).toBe(true)
+      return mockInsert.mock.calls[0][0] as Record<string, unknown>
+    }
+
+    it('AC6: writeAudit inserts the source it is given', async () => {
+      expect(await insertedRowFor('claude-code')).toHaveProperty('source', 'claude-code')
+    })
+
+    it('AC6: writeAudit inserts source null when none is given', async () => {
+      expect(await insertedRowFor()).toHaveProperty('source', null)
+    })
+  })
 })

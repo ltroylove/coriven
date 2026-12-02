@@ -312,6 +312,7 @@ export async function executeApprovedAction(
       provider,
       status: 'failed',
       errorCode,
+      source: 'approval',
       delegation: {
         user: user_id,
         actor: 'coriven',
@@ -391,6 +392,7 @@ export async function executeApprovedAction(
     provider,
     status: execResult.ok ? 'executed' : 'failed',
     errorCode: execResult.ok ? undefined : (execResult.errorCode ?? 'executor_error'),
+    source: 'approval',
     delegation: {
       user: user_id,
       actor: 'coriven',

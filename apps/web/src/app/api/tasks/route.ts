@@ -38,6 +38,7 @@ export async function POST(request: Request) {
       description: body.description ?? null,
       priority: body.priority ?? 'medium',
       due_at: body.due_at ?? null,
+      source: 'web',
     })
     .select()
     .single()
