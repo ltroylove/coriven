@@ -1,5 +1,6 @@
 export * from './task'
 export * from './tool'
+export * from './tool-definitions'
 export * from './conversation'
 export * from './memory'
 export * from './integration'
