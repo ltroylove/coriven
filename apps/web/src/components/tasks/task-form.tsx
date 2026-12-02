@@ -224,7 +224,7 @@ export function TaskForm({ task, onClose }: Props) {
             </div>
 
             {reminders.length === 0 && (
-              <p className="text-xs text-gray-600 italic">No reminders. Click "Add reminder" to set one.</p>
+              <p className="text-xs text-gray-600 italic">No reminders. Click &ldquo;Add reminder&rdquo; to set one.</p>
             )}
 
             <div className="space-y-3">
