@@ -19,10 +19,14 @@ const MIGRATION = join(
   '20261202190000_add_source_to_audit_log_and_tasks.sql',
 )
 
-/** The values listed in `<table>`'s `source IS NULL OR source IN (…)` check constraint. */
+/**
+ * The values listed in `<table>`'s `source IS NULL OR source IN (…)` check constraint.
+ * The match stays inside one `ALTER TABLE <table> ADD CONSTRAINT … CHECK` statement
+ * (`[^;]`), so one table's constraint can never stand in for another's.
+ */
 function allowedValues(sql: string, table: string): string[] {
   const block = new RegExp(
-    `ALTER TABLE\\s+(?:public\\.)?${table}\\b[\\s\\S]*?CHECK\\s*\\(\\s*source IS NULL OR source IN\\s*\\(([^)]*)\\)`,
+    `ALTER TABLE\\s+(?:public\\.)?${table}\\s+ADD CONSTRAINT\\s+\\w+[^;]*?CHECK\\s*\\(\\s*source IS NULL OR source IN\\s*\\(([^)]*)\\)`,
     'i',
   ).exec(sql)
   if (!block) throw new Error(`no source check constraint for ${table}`)
