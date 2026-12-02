@@ -78,64 +78,84 @@ export interface RunToolResult {
   is_error: boolean
 }
 
-export async function runTool({ userId, name, input, source, constraints }: RunToolParams): Promise<RunToolResult> {
-  // 1. Load constraints — fail-open: a load error must never stop the tool.
-  let active: BehavioralConstraint[] = constraints ?? []
-  if (!constraints) {
-    try {
-      active = await loadConstraintsForUser(userId)
-    } catch {
-      console.error(JSON.stringify({ event: 'constraint_load_error', userId, source, toolName: name, error: 'load failed in runTool' }))
-      active = []
-    }
-  }
+type RunStatus = 'executed' | 'blocked' | 'failed'
 
-  // 2. Pre-action constraint gate (ADR-007).
+interface GatedRun {
+  result: RunToolResult
+  status: RunStatus
+}
+
+/** The constraints to gate with — fail-open: a load error must never stop the tool. */
+async function resolveConstraints(
+  { userId, name, source, constraints }: RunToolParams,
+): Promise<BehavioralConstraint[]> {
+  if (constraints) return constraints
+  try {
+    return await loadConstraintsForUser(userId)
+  } catch {
+    console.error(JSON.stringify({ event: 'constraint_load_error', userId, source, toolName: name, error: 'load failed in runTool' }))
+    return []
+  }
+}
+
+/** The pre-action constraint gate (ADR-007), then the handler unless a locked constraint blocks it. */
+async function runGated(
+  { userId, name, input }: RunToolParams,
+  active: BehavioralConstraint[],
+): Promise<GatedRun> {
   const gate: ConstraintEvalResult = active.length > 0
     ? evaluateConstraint(name, input, active)
     : { matched: false }
 
-  let result: RunToolResult
-  let status: 'executed' | 'blocked' | 'failed'
-
   if (gate.matched && gate.isLocked) {
     console.log(JSON.stringify({ event: 'constraint_block', userId, toolName: name, matchedConstraintId: gate.constraint.id, isLocked: true }))
-    result = {
-      content: `Action blocked by constraint: "${gate.constraint.rule}". Reason: "${gate.constraint.rationale}". This constraint is locked and cannot be overridden.`,
-      is_error: true,
+    return {
+      result: {
+        content: `Action blocked by constraint: "${gate.constraint.rule}". Reason: "${gate.constraint.rationale}". This constraint is locked and cannot be overridden.`,
+        is_error: true,
+      },
+      status: 'blocked',
     }
-    status = 'blocked'
-  } else {
-    if (gate.matched) {
-      console.log(JSON.stringify({ event: 'constraint_warning', userId, toolName: name, matchedConstraintId: gate.constraint.id, isLocked: false }))
-    }
-
-    // 3. The handler.
-    const handled = await executeToolHandler(name, input, userId)
-    result = {
-      content: gate.matched
-        ? `Note: this action may relate to a standing constraint: "${gate.constraint.rule}". Reason: "${gate.constraint.rationale}". Proceeding as the constraint is not locked.\n\n${handled.content}`
-        : handled.content,
-      is_error: handled.is_error,
-    }
-    status = handled.is_error ? 'failed' : 'executed'
   }
 
-  // 4. Audit write tools only. writeAudit never throws.
+  if (gate.matched) {
+    console.log(JSON.stringify({ event: 'constraint_warning', userId, toolName: name, matchedConstraintId: gate.constraint.id, isLocked: false }))
+  }
+
+  const handled = await executeToolHandler(name, input, userId)
+  const content = gate.matched
+    ? `Note: this action may relate to a standing constraint: "${gate.constraint.rule}". Reason: "${gate.constraint.rationale}". Proceeding as the constraint is not locked.\n\n${handled.content}`
+    : handled.content
+  return {
+    result: { content, is_error: handled.is_error },
+    status: handled.is_error ? 'failed' : 'executed',
+  }
+}
+
+/** An audit row for a write tool (ADR-009). writeAudit never throws. */
+async function auditWrite(userId: string, name: string, status: RunStatus): Promise<void> {
+  await writeAudit({
+    userId,
+    approvalId: null,
+    actionType: name,
+    provider: 'coriven',
+    status,
+    ...(status === 'failed' ? { errorCode: 'handler_error' } : {}),
+    delegation: { user: userId, actor: 'coriven', connection: { provider: 'coriven', nango_connection_id: null } },
+  })
+}
+
+export async function runTool(params: RunToolParams): Promise<RunToolResult> {
+  const { userId, name, source } = params
+
+  const active = await resolveConstraints(params)
+  const { result, status } = await runGated(params, active)
+
+  // Audit write tools only.
   const audited = isWriteTool(name)
-  if (audited) {
-    await writeAudit({
-      userId,
-      approvalId: null,
-      actionType: name,
-      provider: 'coriven',
-      status,
-      ...(status === 'failed' ? { errorCode: 'handler_error' } : {}),
-      delegation: { user: userId, actor: 'coriven', connection: { provider: 'coriven', nango_connection_id: null } },
-    })
-  }
+  if (audited) await auditWrite(userId, name, status)
 
-  // 5. One structured line, carrying the source (not stored until S-2).
+  // One structured line, carrying the source (not stored until S-2).
   console.log(JSON.stringify({ event: 'tool_run', userId, toolName: name, source, status, audited }))
 
   return result
