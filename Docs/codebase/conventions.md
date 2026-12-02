@@ -8,7 +8,7 @@ only where it shapes the code.
 
 - **The repository is public.** Fixtures, test accounts and test data are made up and hold no
   facts about anyone's life.
-- **Tests make no live AI calls.** Anthropic and OpenAI clients are mocked.
+- **Tests make no live AI calls.** Anthropic and Gemini clients are mocked.
 - **Every table has `user_id`** referencing `auth.users.id`, with row-level security on it.
 - **Migrations are fixed forward.** A new file in `supabase/migrations/`, never an edit to an
   applied one; only the operator applies them to production.
@@ -82,7 +82,7 @@ Pick the client by who is acting:
 - `apps/web` runs in the `node` environment by default; component tests opt in with a
   `// @vitest-environment jsdom` pragma and use Testing Library with jest-dom matchers.
 - Modules are mocked with `vi.mock` before importing the code under test, then typed with
-  `vi.mocked`. Supabase is mocked as a chainable query builder; Anthropic, OpenAI, Nango and
+  `vi.mocked`. Supabase is mocked as a chainable query builder; Anthropic, Gemini, Nango and
   Upstash are always mocked.
 - Route tests build a `Request` directly and call the exported handler (`GET(request)`), setting
   and clearing `process.env` values such as `CRON_SECRET` in `beforeEach`/`afterEach`.

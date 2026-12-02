@@ -70,8 +70,10 @@ to them [UNVERIFIED].
 
 1. Haiku extracts entities and facts from the message (nothing is extracted from a message under 10 characters, `MIN_MESSAGE_LENGTH`).
 2. Entities are upserted into `entity_profiles` on `(user_id, name)`.
-3. Each fact goes through `classifyAndWriteMemory` (`writer.ts`), which embeds it with OpenAI and
-   writes `memories`, superseding rather than overwriting.
+3. Each fact goes through `classifyAndWriteMemory` (`writer.ts`), which embeds it once with Gemini
+   (`embedMemory`), uses that vector both to find similar memories and as the new row's
+   `embedding`, and writes `memories`, superseding rather than overwriting. If embedding fails,
+   the row is still written, with a `null` embedding.
 4. `assembleContext` builds the package (entity profiles, relevant memories via the
    `match_memories` RPC, recent summaries, user context).
 5. The package is written to Upstash (24-hour TTL, key `sentinel:context:<userId>`, only when the
