@@ -11,11 +11,15 @@ import { loadConstraintsForUser, evaluateConstraint } from '@/lib/chat/constrain
 import type { ConstraintEvalResult } from '@/lib/chat/constraints'
 import { executeToolHandler } from '@/lib/chat/tools/handlers'
 import { writeAudit } from '@/lib/approvals/audit'
+import type { WriteSource } from '@/lib/source'
 
 export type ToolAccess = 'read' | 'write'
 
-/** Where a tool call came from. Logged now; stored once the audit_log `source` column exists (S-2). */
-export type ToolCallSource = 'chat' | 'claude-code' | (string & {})
+/**
+ * Where a tool call came from. Stored in the audit row of a write tool (audit_log.source)
+ * and on a task the call creates (tasks.source).
+ */
+export type ToolCallSource = WriteSource
 
 /**
  * Every tool's access, read from its handler: a tool that writes a row, directly or
@@ -100,7 +104,7 @@ async function resolveConstraints(
 
 /** The pre-action constraint gate (ADR-007), then the handler unless a locked constraint blocks it. */
 async function runGated(
-  { userId, name, input }: RunToolParams,
+  { userId, name, input, source }: RunToolParams,
   active: BehavioralConstraint[],
 ): Promise<GatedRun> {
   const gate: ConstraintEvalResult = active.length > 0
@@ -122,7 +126,7 @@ async function runGated(
     console.log(JSON.stringify({ event: 'constraint_warning', userId, toolName: name, matchedConstraintId: gate.constraint.id, isLocked: false }))
   }
 
-  const handled = await executeToolHandler(name, input, userId)
+  const handled = await executeToolHandler(name, input, userId, source)
   const content = gate.matched
     ? `Note: this action may relate to a standing constraint: "${gate.constraint.rule}". Reason: "${gate.constraint.rationale}". Proceeding as the constraint is not locked.\n\n${handled.content}`
     : handled.content
@@ -133,13 +137,14 @@ async function runGated(
 }
 
 /** An audit row for a write tool (ADR-009). writeAudit never throws. */
-async function auditWrite(userId: string, name: string, status: RunStatus): Promise<void> {
+async function auditWrite(userId: string, name: string, status: RunStatus, source: ToolCallSource): Promise<void> {
   await writeAudit({
     userId,
     approvalId: null,
     actionType: name,
     provider: 'coriven',
     status,
+    source,
     ...(status === 'failed' ? { errorCode: 'handler_error' } : {}),
     delegation: { user: userId, actor: 'coriven', connection: { provider: 'coriven', nango_connection_id: null } },
   })
@@ -153,9 +158,9 @@ export async function runTool(params: RunToolParams): Promise<RunToolResult> {
 
   // Audit write tools only.
   const audited = isWriteTool(name)
-  if (audited) await auditWrite(userId, name, status)
+  if (audited) await auditWrite(userId, name, status, source)
 
-  // One structured line, carrying the source (not stored until S-2).
+  // One structured line, carrying the source.
   console.log(JSON.stringify({ event: 'tool_run', userId, toolName: name, source, status, audited }))
 
   return result

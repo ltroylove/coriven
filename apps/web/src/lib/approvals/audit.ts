@@ -10,6 +10,7 @@
 
 import { createServiceClient } from '@/lib/supabase/server'
 import type { ApprovalActionType, ApprovalProvider, AuditDelegation } from '@personal-assistant/types'
+import type { WriteSource } from '@/lib/source'
 
 export interface WriteAuditParams {
   userId: string
@@ -20,6 +21,8 @@ export interface WriteAuditParams {
   status: string
   errorCode?: string | null
   delegation: AuditDelegation
+  /** Where the audited write came from (S-2); stored as NULL when absent. */
+  source?: WriteSource
 }
 
 export interface WriteAuditResult {
@@ -32,7 +35,7 @@ export interface WriteAuditResult {
  * Never throws — catches all errors, logs them, and returns { success: false }.
  */
 export async function writeAudit(params: WriteAuditParams): Promise<WriteAuditResult> {
-  const { userId, approvalId, actionType, provider, status, errorCode, delegation } = params
+  const { userId, approvalId, actionType, provider, status, errorCode, delegation, source } = params
 
   // Audit entries must never contain tokens, secrets, or raw response bodies.
   // The delegation shape is: { user, actor: 'coriven', connection: { provider, nango_connection_id | null } }
@@ -57,6 +60,7 @@ export async function writeAudit(params: WriteAuditParams): Promise<WriteAuditRe
         status,
         error_code: errorCode ?? null,
         delegation: delegationRecord,
+        source: source ?? null,
       })
       .select('id')
       .single()

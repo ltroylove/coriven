@@ -90,6 +90,7 @@ export type Database = {
           error_code: string | null
           id: string
           provider: string
+          source: string | null
           status: string
           user_id: string
         }
@@ -101,6 +102,7 @@ export type Database = {
           error_code?: string | null
           id?: string
           provider: string
+          source?: string | null
           status: string
           user_id: string
         }
@@ -112,6 +114,7 @@ export type Database = {
           error_code?: string | null
           id?: string
           provider?: string
+          source?: string | null
           status?: string
           user_id?: string
         }
@@ -852,6 +855,7 @@ export type Database = {
           id: string
           priority: Database["public"]["Enums"]["task_priority"]
           project_id: string | null
+          source: string | null
           status: Database["public"]["Enums"]["task_status"]
           title: string
           updated_at: string
@@ -866,6 +870,7 @@ export type Database = {
           id?: string
           priority?: Database["public"]["Enums"]["task_priority"]
           project_id?: string | null
+          source?: string | null
           status?: Database["public"]["Enums"]["task_status"]
           title: string
           updated_at?: string
@@ -880,6 +885,7 @@ export type Database = {
           id?: string
           priority?: Database["public"]["Enums"]["task_priority"]
           project_id?: string | null
+          source?: string | null
           status?: Database["public"]["Enums"]["task_status"]
           title?: string
           updated_at?: string

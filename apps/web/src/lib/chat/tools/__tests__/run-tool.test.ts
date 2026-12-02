@@ -23,7 +23,13 @@ vi.mock('@/lib/approvals/audit', () => ({
   writeAudit: vi.fn().mockResolvedValue({ success: true }),
 }))
 
+// Reached only when a test runs the real handlers (S-2): Supabase is never called.
+vi.mock('@/lib/supabase/server', () => ({
+  createServiceClient: vi.fn(),
+}))
+
 const { loadConstraintsForUser, evaluateConstraint } = await import('@/lib/chat/constraints')
+const { createServiceClient } = await import('@/lib/supabase/server')
 const { executeToolHandler } = await import('@/lib/chat/tools/handlers')
 const { writeAudit } = await import('@/lib/approvals/audit')
 const { runTool, TOOL_ACCESS, WRITE_TOOLS, READ_TOOLS } = await import('@/lib/chat/tools/run-tool')
@@ -90,7 +96,7 @@ describe('runTool — constraint gate and audit', () => {
 
     const result = await runTool({ userId: USER_ID, name: 'create_task', input: { title: 'x' }, source: 'chat' })
 
-    expect(executeToolHandler).toHaveBeenCalledWith('create_task', { title: 'x' }, USER_ID)
+    expect(executeToolHandler).toHaveBeenCalledWith('create_task', { title: 'x' }, USER_ID, 'chat')
     expect(result).toEqual({
       content: `Note: this action may relate to a standing constraint: "${c.rule}". Reason: "${c.rationale}". Proceeding as the constraint is not locked.\n\nhandler ok`,
       is_error: false,
@@ -121,7 +127,7 @@ describe('runTool — constraint gate and audit', () => {
   it('AC4: a read tool runs its handler and writes no audit row', async () => {
     const result = await runTool({ userId: USER_ID, name: 'list_tasks', input: {}, source: 'chat' })
 
-    expect(executeToolHandler).toHaveBeenCalledWith('list_tasks', {}, USER_ID)
+    expect(executeToolHandler).toHaveBeenCalledWith('list_tasks', {}, USER_ID, 'chat')
     expect(result).toEqual({ content: 'handler ok', is_error: false })
     expect(writeAudit).not.toHaveBeenCalled()
   })
@@ -132,7 +138,7 @@ describe('runTool — constraint gate and audit', () => {
     const result = await runTool({ userId: USER_ID, name: 'list_goals', input: {}, source: 'chat' })
 
     expect(loadConstraintsForUser).toHaveBeenCalledWith(USER_ID)
-    expect(executeToolHandler).toHaveBeenCalledWith('list_goals', {}, USER_ID)
+    expect(executeToolHandler).toHaveBeenCalledWith('list_goals', {}, USER_ID, 'chat')
     expect(result).toEqual({ content: 'handler ok', is_error: false })
   })
 
@@ -186,5 +192,67 @@ describe('runTool — the only caller of executeToolHandler', () => {
 
     expect(statSync(join(srcRoot, 'lib', 'chat', 'tools', 'handlers.ts')).isFile()).toBe(true)
     expect(offenders).toEqual([])
+  })
+})
+
+/**
+ * A service client whose tasks insert records the row it was given (S-2), and whose
+ * read-back of the new task (select().eq().single()) returns it.
+ */
+function taskInsertClient() {
+  const single = vi.fn().mockResolvedValue({ data: { id: 'task-1', title: 'Made-up task' }, error: null })
+  const insert = vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ single }) })
+  const readBack = vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ single }) })
+  const from = vi.fn().mockReturnValue({ insert, select: readBack })
+  vi.mocked(createServiceClient).mockReturnValue({ from } as never)
+  return { from, insert }
+}
+
+/** Runs the real handlers behind runTool, with Supabase mocked. */
+async function useRealHandlers() {
+  const actual = await vi.importActual<typeof import('@/lib/chat/tools/handlers')>('@/lib/chat/tools/handlers')
+  vi.mocked(executeToolHandler).mockImplementation(actual.executeToolHandler)
+  return actual
+}
+
+describe('runTool — the source of every write (S-2, issue #34)', () => {
+  it('AC2: runTool with source claude-code on a write tool writes an audit row whose source is claude-code', async () => {
+    await runTool({ userId: USER_ID, name: 'update_task', input: { id: 't-1' }, source: 'claude-code' })
+
+    expect(writeAudit).toHaveBeenCalledTimes(1)
+    expect(writeAudit).toHaveBeenCalledWith(expect.objectContaining({
+      actionType: 'update_task',
+      status: 'executed',
+      source: 'claude-code',
+    }))
+  })
+
+  it('AC3: runTool with source claude-code and create_task inserts a task whose source is claude-code', async () => {
+    await useRealHandlers()
+    const { from, insert } = taskInsertClient()
+
+    const result = await runTool({ userId: USER_ID, name: 'create_task', input: { title: 'Made-up task' }, source: 'claude-code' })
+
+    expect(result.is_error).toBe(false)
+    expect(from).toHaveBeenCalledWith('tasks')
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ user_id: USER_ID, title: 'Made-up task', source: 'claude-code' }))
+    expect(writeAudit).toHaveBeenCalledWith(expect.objectContaining({ actionType: 'create_task', source: 'claude-code' }))
+  })
+
+  it('AC4: runTool with source chat on a read tool writes no audit row', async () => {
+    await runTool({ userId: USER_ID, name: 'list_goals', input: {}, source: 'chat' })
+
+    expect(executeToolHandler).toHaveBeenCalledWith('list_goals', {}, USER_ID, 'chat')
+    expect(writeAudit).not.toHaveBeenCalled()
+  })
+
+  it('AC5: executeToolHandler create_task without a source inserts the task with source null', async () => {
+    const actual = await useRealHandlers()
+    const { insert } = taskInsertClient()
+
+    const result = await actual.executeToolHandler('create_task', { title: 'Made-up task' }, USER_ID)
+
+    expect(result.is_error).toBe(false)
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ title: 'Made-up task', source: null }))
   })
 })
