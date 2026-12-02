@@ -1,0 +1,153 @@
+# Modules
+
+Where things live, one section per source folder. Deeper folders are described inside their
+parent's section.
+
+## `.githooks/`
+
+Local git hooks, versioned so every clone can use them.
+
+- `pre-push`: refuses any push whose remote ref is `refs/heads/main`, telling the user to open a
+  pull request from `development` instead.
+- Enabled per clone with `git config core.hooksPath .githooks`. Nothing in the repository sets this
+  automatically; whether a given clone has it on is [UNVERIFIED] (check `git config core.hooksPath`).
+- The server-side counterpart is `.github/workflows/pr-branch-check.yml`, which fails a pull
+  request into `main` whose source branch is not `development`.
+- Depends on nothing; used by nothing else in the code.
+
+## `apps/`
+
+The two deployable applications, each an npm workspace: the web app (`apps/web/`) and the desktop
+tray (`apps/tray/`). They share no code. The tray talks to the web app only over HTTP, and reads
+the same Supabase project for sign-in. The root `package.json` runs them with `npm run dev`,
+`npm run tray:dev` and `npm run tray:build`.
+
+## `apps/tray/`
+
+The Tauri v2 desktop tray, Windows-first (ADR-014). Workspace name `@personal-assistant/tray`. A
+thin shell by rule (ADR-003): no database client, no recurrence math, no business logic.
+
+| Path | What it holds |
+|---|---|
+| `src-tauri/src/main.rs` | Entry point; calls `coriven_tray_lib::run()` in `lib.rs`. |
+| `src-tauri/src/lib.rs` | `run()`: registers the autostart, opener and notification plugins and the commands the webview can `invoke`, builds the tray menu (`setup_tray`), opens the sign-in and reminder-picker windows, and starts the poll loop. `web_app_url()` reads `CORIVEN_WEB_URL`, defaulting to `https://coriven.app`. |
+| `src-tauri/src/poll.rs` | The poll loop (`start_poll_loop`, every 5 minutes): fetches `GET /api/tasks/due`, de-duplicates by `id|fire time` in a persisted cache, notifies, then runs the briefing, approvals and pattern polls and flushes queued snoozes. Has unit tests in a `mod tests`. |
+| `src-tauri/src/briefing.rs`, `approvals.rs`, `patterns.rs` | One poller each: `GET /api/briefing/today` and `POST /api/briefing/{id}/deliver`; `GET /api/approvals/pending`; `GET /api/patterns/new` and `POST /api/patterns/{id}/acknowledge`. |
+| `src-tauri/src/offline.rs` | Snoozes queued while offline, sent as `POST /api/tasks/{id}/snooze` with `{ minutes }`. |
+| `src-tauri/src/auth.rs`, `secure_store.rs` | The access token held in memory, and the refresh token in the OS secure store. |
+| `src-tauri/src/actions.rs`, `notify.rs` | Reminder actions from the picker window; native notifications. |
+| `src-tauri/tauri.conf.json`, `capabilities/default.json` | Window, bundle and CSP configuration; webview permissions. |
+| `dist/index.html`, `dist/app.js` | The webview: Supabase email/password sign-in, session refresh from the stored refresh token, autostart toggle, the reminder picker. Calls Rust through `window.__TAURI__.core.invoke`. |
+| `dist/config.example.js` | Template for `dist/config.js` (gitignored, never committed): `window.CORIVEN_CONFIG` with the Supabase URL and anon key. |
+| `scripts/bundle-deps.js` | Run before `tauri dev`/`tauri build`: copies the Supabase UMD bundle into `dist/vendor/`, and writes `dist/config.js` from `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` when those are set. |
+| `gen_icons.py`, `src-tauri/icons/` | Placeholder icon generator and icons. |
+
+- **Depends on:** the web app's tray API routes; Supabase Auth (from the webview).
+- **Used by:** nobody in the code; it is run by the user on the desktop.
+- The tray's `README.md` is partly out of date: it describes wave 6.1.1 (menu items not yet wired,
+  Open App defaulting to `localhost:3000`), while the code has polling, auth and snooze.
+
+## `apps/web/`
+
+The Next.js 15 App Router application, workspace name `web`. Everything server-side runs here: UI,
+Server Actions, API routes, the chat engine, memory extraction, and the scheduled jobs. Source is
+under `src/`; `@/*` maps to `apps/web/src/*`.
+
+**Top level**
+
+| Path | What it holds |
+|---|---|
+| `src/middleware.ts` | Refreshes the Supabase session on every request and redirects unauthenticated requests to `/signin`, except `/`, `/signin*`, `/api/auth*`, and Bearer calls to the paths in `TRAY_API_ROUTES`. |
+| `next.config.ts` | Transpiles `@personal-assistant/types`; permanent redirects for retired routes (`/chat`, `/today` → `/`, `/approvals` → `/activity`, `/memory` and `/constraints` → `/settings/…`). |
+| `vitest.config.ts`, `vitest.setup.ts` | Test config: `node` environment by default, `globals: true`, jest-dom matchers, a `scrollIntoView` stub. |
+| `eslint.config.mjs` | `next/core-web-vitals` and `next/typescript`. |
+| `src/types/supabase.ts` | Generated database types (`Database`, `Json`), regenerated with `npx supabase gen types typescript --local`. |
+
+**`src/app/` — routes**
+
+| Path | What it holds |
+|---|---|
+| `layout.tsx`, `page.tsx` | Root layout; `/` is the public landing page when signed out and the overview inside `AuthedShell` when signed in. |
+| `(auth)/signin/` | Sign-in page, form and Server Action. |
+| `(app)/` | Signed-in pages. `layout.tsx` checks the user, reads `profiles.timezone`, and wraps pages in `AuthedShell`. Pages: `tasks`, `goals`, `goals/[id]`, `projects/[id]`, `email`, `email/[id]`, `activity`, `settings` (with `constraints`, `memory`, `integrations`). |
+| `actions/` | Server Actions (`'use server'`) per domain: `approvals`, `chat`, `constraints`, `email`, `goals`, `integrations`, `memory`, `profile`, `tasks`. Most use the cookie-auth client so RLS applies; `chat.ts` and `tasks.ts` also use the service-role client. |
+| `api/chat/route.ts` | `POST`: the chat endpoint. Streams Server-Sent Events from `runChatEngine`. |
+| `api/cron/*/route.ts` | Scheduled jobs, `GET`, guarded by `Authorization: Bearer $CRON_SECRET` (timing-safe compare): `nightly`, `daily-briefing`, `email-poll`, `calendar-sync`, `meeting-prep`, `followup-detection`, `detect-patterns`, `weekly-review`. |
+| `api/tasks/`, `api/briefing/`, `api/approvals/pending/`, `api/patterns/` | The routes the tray calls, using `createApiServerClient` (Bearer JWT or cookie). `api/tasks/route.ts` and `api/tasks/[id]/route.ts` serve tasks to the browser. |
+| `api/tools/[toolName]/route.ts` | Turns a chat tool on or off for the user (`tool_permissions`), called from Settings. |
+| `api/auth/callback/route.ts` | Supabase Auth callback. |
+
+**`src/lib/` — the logic**
+
+| Folder | What it holds |
+|---|---|
+| `chat/engine.ts` | `runChatEngine`: loads tool permissions, sentinel mode and constraints; loads memory context; builds the system prompt; runs the Anthropic tool-use loop (up to 10 turns); gates each tool call; saves messages to `conversations` and `conversation_messages`; fires the Sentinel. |
+| `chat/tools/registry.ts`, `handlers.ts` | The chat's tool definitions (`TOOL_REGISTRY`, `ALL_TOOL_NAMES`) and `executeToolHandler`, which dispatches by name to a handler. Handlers use the service-role client and filter on `user_id` themselves. |
+| `chat/constraints/` | `loadConstraintsForUser` and `evaluateConstraint`, the pre-action gate (ADR-007). |
+| `memory/` | `sentinel.ts` (`runSentinel`: Haiku extraction, entity upserts, fact writes, package assembly, dual write to Upstash and `sentinel_context`), `context-loader.ts` (three-tier read: Upstash, then `sentinel_context`, then inline), `context.ts` (`assembleContext`), `writer.ts`, `embedding.ts` (OpenAI), `tools.ts` (handlers for the memory tools). |
+| `approvals/` | `payload-validator.ts`, `audit.ts` (`writeAudit` to `audit_log`), `executors/router.ts` (`executeApprovedAction`: claims the row, re-checks constraints, runs the email or calendar executor, writes the terminal status and audit). |
+| `jobs/` | Job logic behind the crons and some tools: `briefing.ts`, `weekly-review.ts`, `momentum.ts`, `meeting-prep.ts`, `detect-patterns.ts`. |
+| `email/`, `calendar/`, `integrations/nango.ts` | Provider access through Nango tokens; inbox triage, follow-up detection, calendar sync. |
+| `supabase/` | The client factories: `server.ts` (`createServiceClient`, service-role, server only), `auth-server.ts` (cookie session, RLS), `api-server.ts` (Bearer or cookie), `auth-client.ts` (browser), `client.ts` (anon). |
+| `security/egress.ts` | `neutralizeUntrustedOutput`, used on email content returned to the model. |
+| `surfaces/registry.ts` | The UI surfaces (rail entries, routes, which tools belong to each) and `surfaceForPathname`. |
+| `utils/timezone.ts`, `constants/patterns.ts`, `anthropic.ts` | Timezone helpers; pattern constants; the Anthropic client and model ids. |
+
+**`src/components/`**: React components by domain (`approvals`, `briefing`, `chat`, `constraints`,
+`email`, `goals`, `integrations`, `layout`, `memory`, `overview`, `providers`, `settings`, `tasks`).
+The shell is `layout/authed-shell.tsx` → `layout/app-shell.tsx` (`Rail` plus `WorkspacePanel`
+holding `ChatPane`). Today `WorkspacePanel` puts the chat on the left and the page panel on the
+right; `Docs/open-work.md` U-1 moves the chat to the right. `providers/` holds the conversation,
+panel and timezone contexts.
+
+- **Depends on:** `packages/types/`, the Supabase database defined by `supabase/migrations/`,
+  Anthropic, OpenAI, Nango, Upstash (optional).
+- **Used by:** browsers, Vercel Cron, and the tray.
+
+## `packages/`
+
+Shared workspace packages. Today it holds one, `packages/types/`. `Docs/open-work.md` plans a
+shared tool registry (S-7) and a `packages/cli` (L-1); neither exists yet.
+
+## `packages/types/`
+
+`@personal-assistant/types`: TypeScript types shared across the workspace. `package.json` points
+`main` and `types` at `src/index.ts`; there is no build, and the web app consumes the source
+(`transpilePackages` in `next.config.ts`, an alias in `apps/web/vitest.config.ts`).
+
+- `src/index.ts` re-exports one module per domain: `task`, `tool`, `conversation`, `memory`,
+  `integration`, `approval`, `email`, `calendar`, `pattern`, `weekly-review`.
+- `src/__tests__/task.test.ts`: its only test file.
+- **Depends on:** nothing.
+- **Used by:** `apps/web/`. The tray does not use it.
+
+## `supabase/`
+
+The Supabase project definition for the local stack.
+
+- `config.toml`: `project_id = "coriven"`, Postgres 17, local ports 54420–54429 (API 54421, DB
+  54422, Studio 54423, Inbucket 54424, analytics 54427, pooler 54429, shadow DB 54420). Auth
+  `site_url` and redirect URLs still name port 3000, and the edge runtime inspector is on 8083;
+  `Docs/open-work.md` E-4 changes all three.
+- `config.toml` enables seeding on `db reset`, but no seed file is tracked.
+- **Used by:** `npx supabase start` / `db reset` locally. Production is a linked project the
+  operator manages; only the operator runs `npx supabase db push`.
+
+## `supabase/migrations/`
+
+SQL-first migrations, named `YYYYMMDDHHMMSS_description.sql`, applied in order. Never edit one
+that has been applied; fix forward in a new file.
+
+- The schema they build: `profiles` (timezone, briefing time, `sentinel_mode`), `tasks`,
+  `task_reminders` (which replaced the initial `reminders` table, dropped in
+  `20260620140813`), `tool_permissions`, `conversations`,
+  `conversation_messages`, the memory tables (`entity_profiles`, `memories` with a pgvector
+  column, `user_context`, `conversation_summaries`, `sentinel_context`), the `match_memories` RPC,
+  `behavioral_constraints`, `life_areas`, `goals`, `projects`, `daily_briefings`, `integrations`,
+  `approval_queue`, `audit_log` (hardened to append-only), `email_metadata`, `calendar_events`,
+  `meeting_briefs`, `followup_candidates`, `detected_patterns`.
+- Every table carries `user_id` referencing `auth.users.id` with row-level security on it (the
+  project's rule, per `CLAUDE.md`). Some migrations only grant permissions or seed
+  `tool_permissions` rows for newer tools.
+- **Used by:** `apps/web/` at run time; `apps/web/src/types/supabase.ts` is generated from the
+  result.
