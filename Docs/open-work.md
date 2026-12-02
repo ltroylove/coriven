@@ -15,7 +15,7 @@ example `S-1`) in its body, and the item here gets the issue number. An item is 
 file when its pull request merges into `development`.
 
 Every item names what it rests on. "Plan" is the plan for picking Coriven back up,
-`initiatives/coriven/plan.md` in `ltroylove/doctrine-studio`; "decision 001" to "decision 005" are
+`initiatives/coriven/plan.md` in `ltroylove/doctrine-studio`; "decision 001" to "decision 006" are
 in that plan's `decisions/` folder. That repository is private, so each decision is stated under
 **Decisions in force** below, and nothing here needs it to be read.
 
@@ -53,6 +53,14 @@ These constrain the work below.
 - **Decision 004: Claude Code reads a capped summary at session start and searches on demand.**
   The summary is built from the existing context package plus today's tasks and reminders.
 - **Decision 005: no Upstash Redis.** The context package lives in `sentinel_context` only.
+- **Decision 006: memory embeddings come from Gemini, not OpenAI.**
+  - The model is `gemini-embedding-2` at 1536 dimensions, so `memories.embedding` keeps its
+    `vector(1536)` type.
+  - A stored memory is embedded as `title: none | text: {content}`, and a search query as
+    `task: search result | query: {content}`. These are Google's documented retrieval prefixes;
+    this model takes no `taskType`.
+  - `GEMINI_API_KEY` replaces `OPENAI_API_KEY`.
+  - Every stored memory is re-embedded once, because vectors from two models can't be compared.
 - **The gate is shared before a second client exists** (plan, "The order, and why"). The
   constraint check and audit move into one `runTool` function before any agent route calls a
   tool, so no write skips the check.
@@ -80,7 +88,7 @@ Nothing has been filed as an issue yet. The order follows the plan:
 1. **Phase 1 finishes first.** The branches are in sync and the local stack builds from the
    migrations (PR #27). After this consolidation merges, the operator creates the project in
    Doctrine Developer (O-1).
-2. **The seam (S-1 to S-8)** comes before the CLI, because the gate has to be shared before a
+2. **The seam (S-1 to S-9)** comes before the CLI, because the gate has to be shared before a
    second client exists. S-1 first.
 3. **Environments (E-1 to E-4)** can run alongside the seam.
 4. **The CLI (L-1, L-2)** after S-4 to S-7; then the operator's setup (L-3 to L-5).
@@ -190,6 +198,38 @@ Goal: a second client can call Coriven's tools safely.
 - **Rests on:** plan, Phase 2 step 6; decision 005.
 - **Done when:** reads come from `sentinel_context` only, and the sentinel tests pass.
 
+### S-9. Gemini embeddings, and re-embedding existing memories (code, then operator)
+
+- **What:**
+  - Rewrite `apps/web/src/lib/memory/embedding.ts` on `@google/genai`:
+    - `new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })`;
+    - `ai.models.embedContent({ model: 'gemini-embedding-2', contents, config: { outputDimensionality: 1536 } })`;
+    - the read throws an `EmbeddingError` when the key is unset, as today.
+  - Keep two entry points, one per prefix:
+    - embedding a stored memory: `title: none | text: {content}`;
+    - embedding a search query: `task: search result | query: {content}`.
+
+    Every caller uses the right one, and none sends `taskType`.
+  - The model auto-normalizes truncated output, so no normalization step is needed.
+  - Remove the `openai` dependency and `OPENAI_API_KEY`, and add `GEMINI_API_KEY` to `.env.example`.
+  - Add `scripts/reembed-memories.ts`:
+    - pages through `memories` in batches;
+    - writes only `embedding`, by `id`;
+    - dry run by default; `--apply` to write;
+    - prints counts and failures.
+  - Re-check the similarity threshold that callers pass to `match_memories` against the new
+    vectors, and say in the change what it is and why.
+- **Why:** decision 006. One fewer AI provider. Vectors from OpenAI and Gemini are not comparable,
+  so the switch and the re-embed must land together. Memory search returns nonsense between them.
+- **Rests on:** plan, Phase 2 step 7; decision 006.
+- **Done when:**
+  - The embedding tests use a stand-in client (no live calls) and pin the model, the dimension and
+    both prefixes.
+  - `git grep -n "openai" -- apps packages` finds nothing.
+  - The re-embed script's dry run works on the local stack.
+- **Then the operator:** sets `GEMINI_API_KEY` on Vercel, runs the re-embed against production
+  (dry run first), and checks a few known memory searches before and after.
+
 ## Phase 3: production and local environments
 
 Goal: Coriven runs somewhere real, and somewhere safe for tests. It can run alongside Phase 2.
@@ -205,8 +245,9 @@ Goal: Coriven runs somewhere real, and somewhere safe for tests. It can run alon
 
 ### E-2. Vercel (operator)
 
-- **What:** set the variables from `.env.example`, minus Upstash and Nango, plus an Anthropic key
-  and `CRON_SECRET`; deploy.
+- **What:** set the variables from `.env.example`, minus Upstash and Nango. That includes an
+  Anthropic key, `GEMINI_API_KEY` for memory embeddings (decision 006; no OpenAI key) and
+  `CRON_SECRET`. Then deploy.
 - **Why:** reminders and briefings depend on the crons in `vercel.json` running.
 - **Rests on:** plan, Phase 3 step 2.
 - **Done when:** the operator signs in on the deployed app, and the crons show runs in Vercel.
