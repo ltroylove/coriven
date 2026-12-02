@@ -30,7 +30,7 @@
  *   The PROVIDER_ROUTER map below is the designated extension point for the
  *   future long-tail connector epic. Add a new key here; no other file changes.
  *
- * @see docs/architecture/decisions/ADR-013-integration-token-authority.md
+ * @see Docs/architecture/decisions/ADR-013-integration-token-authority.md
  */
 
 import { createServiceClient } from '@/lib/supabase/server'
