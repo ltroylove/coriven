@@ -82,7 +82,7 @@ under `src/`; `@/*` maps to `apps/web/src/*`.
 | Folder | What it holds |
 |---|---|
 | `chat/engine.ts` | `runChatEngine`: loads tool permissions, sentinel mode and constraints; loads memory context; builds the system prompt; runs the Anthropic tool-use loop (up to 10 turns); gates each tool call; saves messages to `conversations` and `conversation_messages`; fires the Sentinel. |
-| `chat/tools/registry.ts`, `handlers.ts` | The chat's tool definitions (`TOOL_REGISTRY`, `ALL_TOOL_NAMES`) and `executeToolHandler`, which dispatches by name to a handler. Handlers use the service-role client and filter on `user_id` themselves. |
+| `chat/tools/registry.ts`, `handlers.ts` | The adapter that types the tool definitions from `@personal-assistant/types` as `Anthropic.Tool` (`TOOL_REGISTRY`, and `ALL_TOOL_NAMES` re-exported) and `executeToolHandler`, which dispatches by name to a handler. Handlers use the service-role client and filter on `user_id` themselves. |
 | `chat/constraints/` | `loadConstraintsForUser` and `evaluateConstraint`, the pre-action gate (ADR-007). |
 | `memory/` | `sentinel.ts` (`runSentinel`: Haiku extraction, entity upserts, fact writes, package assembly, dual write to Upstash and `sentinel_context`), `context-loader.ts` (three-tier read: Upstash, then `sentinel_context`, then inline), `context.ts` (`assembleContext`), `writer.ts`, `embedding.ts` (OpenAI), `tools.ts` (handlers for the memory tools). |
 | `approvals/` | `payload-validator.ts`, `audit.ts` (`writeAudit` to `audit_log`), `executors/router.ts` (`executeApprovedAction`: claims the row, re-checks constraints, runs the email or calendar executor, writes the terminal status and audit). |
@@ -107,18 +107,24 @@ panel and timezone contexts.
 
 ## `packages/`
 
-Shared workspace packages. Today it holds one, `packages/types/`. `Docs/open-work.md` plans a
-shared tool registry (S-7) and a `packages/cli` (L-1); neither exists yet.
+Shared workspace packages. Today it holds one, `packages/types/`, which also holds the chat's
+tool definitions. `Docs/open-work.md` plans a `packages/cli` (L-1); it does not exist yet.
 
 ## `packages/types/`
 
-`@personal-assistant/types`: TypeScript types shared across the workspace. `package.json` points
-`main` and `types` at `src/index.ts`; there is no build, and the web app consumes the source
-(`transpilePackages` in `next.config.ts`, an alias in `apps/web/vitest.config.ts`).
+`@personal-assistant/types`: TypeScript types shared across the workspace, and the chat's tool
+definitions. `package.json` points `main` and `types` at `src/index.ts`; there is no build, and
+the web app consumes the source (`transpilePackages` in `next.config.ts`, an alias in
+`apps/web/vitest.config.ts`).
 
-- `src/index.ts` re-exports one module per domain: `task`, `tool`, `conversation`, `memory`,
-  `integration`, `approval`, `email`, `calendar`, `pattern`, `weekly-review`.
-- `src/__tests__/task.test.ts`: its only test file.
+- `src/index.ts` re-exports one module per domain: `task`, `tool`, `tool-definitions`,
+  `conversation`, `memory`, `integration`, `approval`, `email`, `calendar`, `pattern`,
+  `weekly-review`.
+- `src/tool-definitions.ts`: the one source of every tool's name, description and JSON input
+  schema (`TOOL_DEFINITIONS`, plain `ToolDefinition` objects) and `ALL_TOOL_NAMES`, the list that
+  seeds default `tool_permissions` rows. It does not import `@anthropic-ai/sdk`;
+  `apps/web/src/lib/chat/tools/registry.ts` adapts the definitions to `Anthropic.Tool`.
+- `src/__tests__/`: `task.test.ts` and `tool-definitions.test.ts`.
 - **Depends on:** nothing.
 - **Used by:** `apps/web/`. The tray does not use it.
 
