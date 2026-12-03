@@ -7,7 +7,7 @@
  *   Assistant — sentinel mode, briefing settings (existing)
  *   Mind       — Memory, Constraints (relocated from top-level routes)
  *   Connections — integrations (existing)
- *   Account    — (future; placeholder stub)
+ *   Account    — access tokens for the terminal client (ADR-016)
  */
 
 import Link from 'next/link'
@@ -31,6 +31,12 @@ const NAV_GROUPS = [
     label: 'Connections',
     items: [
       { href: '/settings/integrations', label: 'Integrations', exact: false },
+    ],
+  },
+  {
+    label: 'Account',
+    items: [
+      { href: '/settings/tokens', label: 'Access tokens', exact: false },
     ],
   },
 ]

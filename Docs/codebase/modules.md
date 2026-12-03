@@ -69,8 +69,8 @@ under `src/`; `@/*` maps to `apps/web/src/*`.
 |---|---|
 | `layout.tsx`, `page.tsx` | Root layout; `/` is the public landing page when signed out and the overview inside `AuthedShell` when signed in. |
 | `(auth)/signin/` | Sign-in page, form and Server Action. |
-| `(app)/` | Signed-in pages. `layout.tsx` checks the user, reads `profiles.timezone`, and wraps pages in `AuthedShell`. Pages: `tasks`, `goals`, `goals/[id]`, `projects/[id]`, `email`, `email/[id]`, `activity`, `settings` (with `constraints`, `memory`, `integrations`). |
-| `actions/` | Server Actions (`'use server'`) per domain: `approvals`, `chat`, `constraints`, `email`, `goals`, `integrations`, `memory`, `profile`, `tasks`. Most use the cookie-auth client so RLS applies; `chat.ts` and `tasks.ts` also use the service-role client. |
+| `(app)/` | Signed-in pages. `layout.tsx` checks the user, reads `profiles.timezone`, and wraps pages in `AuthedShell`. Pages: `tasks`, `goals`, `goals/[id]`, `projects/[id]`, `email`, `email/[id]`, `activity`, `settings` (with `constraints`, `memory`, `integrations`, `tokens`). `settings/tokens` is the Access tokens panel: it lists the user's agent tokens by their safe columns (never `token_hash`), creates one and shows it once, and revokes one. |
+| `actions/` | Server Actions (`'use server'`) per domain: `agent-tokens`, `approvals`, `chat`, `constraints`, `email`, `goals`, `integrations`, `memory`, `profile`, `tasks`. Most use the cookie-auth client so RLS applies; `chat.ts` and `tasks.ts` also use the service-role client, and `agent-tokens.ts` writes only through it, taking the user from the cookie session. |
 | `api/chat/route.ts` | `POST`: the chat endpoint. Streams Server-Sent Events from `runChatEngine`. |
 | `api/cron/*/route.ts` | Scheduled jobs, `GET`, guarded by `Authorization: Bearer $CRON_SECRET` (timing-safe compare): `nightly`, `daily-briefing`, `email-poll`, `calendar-sync`, `meeting-prep`, `followup-detection`, `detect-patterns`, `weekly-review`. |
 | `api/tasks/`, `api/briefing/`, `api/approvals/pending/`, `api/patterns/` | The routes the tray calls, using `createApiServerClient` (Bearer JWT or cookie). `api/tasks/route.ts` and `api/tasks/[id]/route.ts` serve tasks to the browser. |
@@ -88,6 +88,7 @@ under `src/`; `@/*` maps to `apps/web/src/*`.
 | `approvals/` | `payload-validator.ts`, `audit.ts` (`writeAudit` to `audit_log`), `executors/router.ts` (`executeApprovedAction`: claims the row, re-checks constraints, runs the email or calendar executor, writes the terminal status and audit). |
 | `jobs/` | Job logic behind the crons and some tools: `briefing.ts`, `weekly-review.ts`, `momentum.ts`, `meeting-prep.ts`, `detect-patterns.ts`. |
 | `email/`, `calendar/`, `integrations/nango.ts` | Provider access through Nango tokens; inbox triage, follow-up detection, calendar sync. |
+| `agent/` | Personal access tokens for the agent routes (ADR-016). `token.ts`: `generateAgentToken` (`cvn_` plus 32 random bytes, base64url), `hashAgentToken` (SHA-256 hex), `AGENT_TOKEN_PATTERN`. `auth.ts`: `authenticateAgentRequest`, which reads only `Authorization: Bearer cvn_…`, looks up the unrevoked row by hash with the service-role client, and returns `{ userId, tokenId }` or null. No route uses it yet. |
 | `supabase/` | The client factories: `server.ts` (`createServiceClient`, service-role, server only), `auth-server.ts` (cookie session, RLS), `api-server.ts` (Bearer or cookie), `auth-client.ts` (browser), `client.ts` (anon). |
 | `security/egress.ts` | `neutralizeUntrustedOutput`, used on email content returned to the model. |
 | `surfaces/registry.ts` | The UI surfaces (rail entries, routes, which tools belong to each) and `surfaceForPathname`. |
