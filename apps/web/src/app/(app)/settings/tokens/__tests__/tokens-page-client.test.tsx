@@ -94,6 +94,25 @@ describe('TokensPageClient', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Name is required')
     expect(screen.queryByText(/won.t be shown again/i)).toBeNull()
   })
+
+  it('AC14: a create whose action rejects shows an alert and enables the Create button again', async () => {
+    vi.mocked(createAgentToken).mockRejectedValue(new Error('network down'))
+    render(<TokensPageClient tokens={tokens} />)
+    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: 'x' } })
+    const button = screen.getByRole('button', { name: /create/i })
+    fireEvent.click(button)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not create/i)
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(screen.queryByText(/won.t be shown again/i)).toBeNull()
+  })
+
+  it('AC13: a revoke whose action rejects shows an alert and leaves the token unrevoked', async () => {
+    vi.mocked(revokeAgentToken).mockRejectedValue(new Error('network down'))
+    render(<TokensPageClient tokens={tokens} />)
+    fireEvent.click(within(rowFor('work laptop')).getByRole('button', { name: /revoke/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not revoke/i)
+    expect(within(rowFor('work laptop')).getByRole('button', { name: /revoke/i })).toBeInTheDocument()
+  })
 })
 
 describe('Settings navigation', () => {
