@@ -45,61 +45,81 @@ export async function runSentinel(
     }
     const extracted = extraction.value
 
-    // Step 2: Persist entities
-    const supabase = createServiceClient()
-    for (const entity of extracted.entities) {
-      try {
-        const { error } = await supabase.from('entity_profiles').upsert(
-          {
-            user_id: userId,
-            name: entity.name,
-            type: entity.type as never,
-            description: entity.description ?? null,
-          },
-          { onConflict: 'user_id,name', ignoreDuplicates: false }
-        )
-        if (error) throw error
-        result.entities.push({ name: entity.name, type: entity.type })
-      } catch (err) {
-        console.warn('[sentinel] Entity upsert failed', { entity: entity.name, err })
-        result.failed.push(`Could not save entity "${entity.name}"`)
-      }
-    }
-
-    // Step 3: Classify and write facts
-    // A failed fact is named by its position, never its text, which can echo the message.
-    for (const [i, fact] of extracted.facts.entries()) {
-      try {
-        await classifyAndWriteMemory(userId, fact, source)
-        result.facts.push(fact)
-      } catch (err) {
-        console.warn('[sentinel] Fact write failed', { err })
-        result.failed.push(`Could not save fact ${i + 1} of ${extracted.facts.length}`)
-      }
-    }
-
-    // Steps 4–5: Assemble the context package and write it to sentinel_context, its only store
-    try {
-      const assembled = await assembleContext(userId, messageText)
-      const pkg = {
-        entity_profiles: assembled.entityProfiles,
-        memories: assembled.memories,
-        summaries: assembled.summaries,
-        user_context: assembled.userContext,
-        built_at: new Date().toISOString(),
-      }
-      if (!(await writePackageToSupabase(userId, pkg))) {
-        result.failed.push('Could not write the context package')
-      }
-    } catch (err) {
-      console.error('[sentinel] Context package failed', { userId, err })
-      result.failed.push('Could not assemble the context package')
-    }
+    await saveEntities(userId, extracted.entities, result) // Step 2
+    await saveFacts(userId, extracted.facts, source, result) // Step 3
+    await rebuildPackage(userId, messageText, result) // Steps 4–5
   } catch (err) {
     console.error('[sentinel] Unhandled error', { userId, err })
     result.failed.push('Unexpected error')
   }
   return result
+}
+
+// ── Steps, each recording into the result ───────────────────────────────────
+
+async function saveEntities(
+  userId: string,
+  entities: ExtractionResult['entities'],
+  result: SentinelResult
+): Promise<void> {
+  const supabase = createServiceClient()
+  for (const entity of entities) {
+    try {
+      const { error } = await supabase.from('entity_profiles').upsert(
+        {
+          user_id: userId,
+          name: entity.name,
+          type: entity.type as never,
+          description: entity.description ?? null,
+        },
+        { onConflict: 'user_id,name', ignoreDuplicates: false }
+      )
+      if (error) throw error
+      result.entities.push({ name: entity.name, type: entity.type })
+    } catch (err) {
+      console.warn('[sentinel] Entity upsert failed', { entity: entity.name, err })
+      result.failed.push(`Could not save entity "${entity.name}"`)
+    }
+  }
+}
+
+// A failed fact is named by its position, never its text, which can echo the message.
+// classifyAndWriteMemory throws when the database refuses a write, so a fact it resolves for is saved.
+async function saveFacts(
+  userId: string,
+  facts: string[],
+  source: WriteSource,
+  result: SentinelResult
+): Promise<void> {
+  for (const [i, fact] of facts.entries()) {
+    try {
+      await classifyAndWriteMemory(userId, fact, source)
+      result.facts.push(fact)
+    } catch (err) {
+      console.warn('[sentinel] Fact write failed', { err })
+      result.failed.push(`Could not save fact ${i + 1} of ${facts.length}`)
+    }
+  }
+}
+
+// Assembles the context package and writes it to sentinel_context, its only store.
+async function rebuildPackage(userId: string, messageText: string, result: SentinelResult): Promise<void> {
+  try {
+    const assembled = await assembleContext(userId, messageText)
+    const pkg = {
+      entity_profiles: assembled.entityProfiles,
+      memories: assembled.memories,
+      summaries: assembled.summaries,
+      user_context: assembled.userContext,
+      built_at: new Date().toISOString(),
+    }
+    if (!(await writePackageToSupabase(userId, pkg))) {
+      result.failed.push('Could not write the context package')
+    }
+  } catch (err) {
+    console.error('[sentinel] Context package failed', { userId, err })
+    result.failed.push('Could not assemble the context package')
+  }
 }
 
 // ── Extraction via Haiku ─────────────────────────────────────────────────────

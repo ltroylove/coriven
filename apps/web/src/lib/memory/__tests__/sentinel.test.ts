@@ -155,21 +155,16 @@ describe('runSentinel result (#37)', () => {
     })
   })
 
-  it('AC2: a Haiku call that throws resolves to empty lists and a failed entry', async () => {
-    const { anthropic } = await import('@/lib/anthropic')
-    vi.mocked(anthropic.messages.create).mockRejectedValue(new Error('made-up API outage'))
-    await mockSupabase()
-
-    const { runSentinel } = await import('../sentinel')
-    const result = await runSentinel('user-1', 'My sister Sarah lives in Denver', 'user')
-
-    expect(result.entities).toEqual([])
-    expect(result.facts).toEqual([])
-    expect(result.failed.length).toBeGreaterThanOrEqual(1)
-  })
-
-  it('AC2: a Haiku reply that is not valid JSON resolves to empty lists and a failed entry', async () => {
-    await mockHaikuReply('not json at all')
+  it.each([
+    ['a Haiku call that throws', 'throws'],
+    ['a Haiku reply that is not valid JSON', 'not json'],
+  ])('AC2: %s resolves to empty lists and a failed entry', async (_label, kind) => {
+    if (kind === 'throws') {
+      const { anthropic } = await import('@/lib/anthropic')
+      vi.mocked(anthropic.messages.create).mockRejectedValue(new Error('made-up API outage'))
+    } else {
+      await mockHaikuReply('not json at all')
+    }
     await mockSupabase()
 
     const { runSentinel } = await import('../sentinel')

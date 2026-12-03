@@ -117,3 +117,74 @@ describe('classifyAndWriteMemory', () => {
     ])
   })
 })
+
+describe('classifyAndWriteMemory when the database refuses a write (#37 review)', () => {
+  const DB_ERROR = { message: 'made-up constraint violation' }
+
+  beforeEach(() => {
+    vi.resetModules()
+  })
+
+  /** Replaces `from` so inserts and updates settle with the given errors. */
+  function failWrites(supabase: FakeSupabase, opts: { insert?: boolean; update?: boolean }) {
+    supabase.from.mockImplementation(() => ({
+      insert: () => {
+        const settled = { data: null, error: opts.insert ? DB_ERROR : null }
+        return Object.assign(Promise.resolve(settled), {
+          select: () => ({
+            single: () => Promise.resolve(opts.insert ? settled : { data: { id: 'new-1' }, error: null }),
+          }),
+        })
+      },
+      update: () => ({ eq: () => ({ eq: () => Promise.resolve({ error: opts.update ? DB_ERROR : null }) }) }),
+    }))
+  }
+
+  it('an ADD whose insert returns an error rejects', async () => {
+    const { supabase, embedding, classifyAndWriteMemory } = await setup()
+    vi.mocked(embedding.embedMemory).mockResolvedValue([0.1])
+    failWrites(supabase, { insert: true })
+
+    await expect(classifyAndWriteMemory('user-1', 'plays chess on Sundays')).rejects.toThrow(DB_ERROR.message)
+  })
+
+  it('an UPDATE whose insert returns an error rejects', async () => {
+    const { supabase, embedding, classifyAndWriteMemory } = await setup([
+      { id: 'old-1', content: 'prefers coffee', similarity: 0.99 },
+    ])
+    vi.mocked(embedding.embedMemory).mockResolvedValue([0.1])
+    failWrites(supabase, { insert: true })
+
+    await expect(classifyAndWriteMemory('user-1', 'prefers tea')).rejects.toThrow(DB_ERROR.message)
+  })
+
+  it('an UPDATE whose supersede returns an error rejects', async () => {
+    const { supabase, embedding, classifyAndWriteMemory } = await setup([
+      { id: 'old-1', content: 'prefers coffee', similarity: 0.99 },
+    ])
+    vi.mocked(embedding.embedMemory).mockResolvedValue([0.1])
+    failWrites(supabase, { update: true })
+
+    await expect(classifyAndWriteMemory('user-1', 'prefers tea')).rejects.toThrow(DB_ERROR.message)
+  })
+
+  it('a DELETE whose tombstone insert returns an error rejects', async () => {
+    const { supabase, embedding, classifyAndWriteMemory } = await setup([
+      { id: 'old-1', content: 'drinks coffee', similarity: 0.99 },
+    ])
+    vi.mocked(embedding.embedMemory).mockResolvedValue([0.1])
+    failWrites(supabase, { insert: true })
+
+    await expect(classifyAndWriteMemory('user-1', 'no longer drinks coffee')).rejects.toThrow(DB_ERROR.message)
+  })
+
+  it('the error never carries the fact text', async () => {
+    const { supabase, embedding, classifyAndWriteMemory } = await setup()
+    vi.mocked(embedding.embedMemory).mockResolvedValue([0.1])
+    failWrites(supabase, { insert: true })
+
+    const err = await classifyAndWriteMemory('user-1', 'plays chess on Sundays').catch(e => e as Error)
+    expect(err).toBeInstanceOf(Error)
+    expect((err as Error).message).not.toContain('plays chess on Sundays')
+  })
+})
