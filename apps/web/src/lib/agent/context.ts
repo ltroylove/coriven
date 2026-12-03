@@ -1,5 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/server'
-import { formatInTimezone, localDatetimeToUtc } from '@/lib/utils/timezone'
+import { formatInTimezone } from '@/lib/utils/timezone'
 import type { Database } from '@/types/supabase'
 
 /** The longest summary GET /api/agent/context returns (decision 004). */
@@ -38,19 +38,43 @@ function oneLine(value: string): string {
   return value.replace(/\s+/g, ' ').trim()
 }
 
+/** How far `timezone`'s clock is ahead of UTC at the instant `ms`, in milliseconds. */
+function offsetAt(ms: number, timezone: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone, hourCycle: 'h23',
+    year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+  }).formatToParts(new Date(ms))
+  const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value)
+  const clock = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'))
+  return clock - Math.floor(ms / 1000) * 1000
+}
+
+/**
+ * The UTC instant of local midnight starting `date` (YYYY-MM-DD) in `timezone`. The offset is
+ * read again at the first guess, so a DST change between midnight and the naive UTC instant
+ * (as in Sydney or Auckland) does not shift the result by an hour.
+ */
+function localMidnightToUtc(date: string, timezone: string): string {
+  const naive = Date.parse(`${date}T00:00:00.000Z`)
+  const guess = naive - offsetAt(naive, timezone)
+  return new Date(naive - offsetAt(guess, timezone)).toISOString()
+}
+
 /** The UTC bounds of the local calendar day that contains `now` in `timezone`. */
 function localDayBounds(now: Date, timezone: string): { start: string; end: string } {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(now)
   const [y, m, d] = today.split('-').map(Number)
   const tomorrow = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10)
-  return {
-    start: localDatetimeToUtc(`${today}T00:00`, timezone),
-    end: localDatetimeToUtc(`${tomorrow}T00:00`, timezone),
-  }
+  return { start: localMidnightToUtc(today, timezone), end: localMidnightToUtc(tomorrow, timezone) }
 }
 
-function warnSection(section: string, message: string) {
-  console.warn(`[agent-context] ${section} query failed:`, message)
+/** A query's rows, or none when it failed — with one warning naming the section. */
+function rowsOf<T>(res: { data: T[] | null; error: { message: string } | null }, section: string): T[] {
+  if (res.error) {
+    console.warn(`[agent-context] ${section} query failed:`, res.error.message)
+    return []
+  }
+  return res.data ?? []
 }
 
 /**
@@ -68,11 +92,43 @@ export async function loadAgentContext(userId: string, now: Date): Promise<Agent
     .select('timezone')
     .eq('id', userId)
     .maybeSingle()
-  if (profileError) warnSection('timezone', profileError.message)
+  if (profileError) console.warn('[agent-context] timezone query failed:', profileError.message)
   const timezone = profile?.timezone ?? DEFAULT_TIMEZONE
   const { start, end } = localDayBounds(now, timezone)
+  const res = await querySections(db, userId, start, end)
 
-  const [tasksRes, remindersRes, goalsRes, peopleRes, factsRes] = await Promise.all([
+  const nowMs = now.getTime()
+  const startMs = Date.parse(start)
+  const tasks: AgentContextTask[] = rowsOf(res.tasks, 'today tasks')
+    .filter((t): t is typeof t & { due_at: string } => t.due_at !== null)
+    .map((t) => {
+      const dueMs = Date.parse(t.due_at)
+      return {
+        title: oneLine(t.title),
+        due: formatInTimezone(t.due_at, timezone, dueMs < startMs ? DATE_TIME : TIME),
+        overdue: dueMs < nowMs,
+      }
+    })
+
+  // A reminder whose task is done or cancelled comes back with task null; drop it here too.
+  const reminders: AgentContextReminder[] = rowsOf(res.reminders, 'today reminders')
+    .filter((r) => r.task !== null && r.task.status !== 'done' && r.task.status !== 'cancelled')
+    .map((r) => ({ title: oneLine(r.task!.title), at: formatInTimezone(r.remind_at, timezone, TIME) }))
+
+  const goals: AgentContextGoal[] = rowsOf(res.goals, 'active goals')
+    .map((g) => ({ title: oneLine(g.title), momentum: g.momentum }))
+
+  const people: AgentContextPerson[] = rowsOf(res.people, 'key people')
+    .map((p) => ({ name: oneLine(p.name), description: p.description ? oneLine(p.description) : null }))
+
+  const facts: string[] = rowsOf(res.facts, 'recent facts').map((m) => oneLine(m.content))
+
+  return { timezone, today: { tasks, reminders }, goals, people, facts }
+}
+
+/** The five section queries, run together, each filtered by `userId`. */
+async function querySections(db: ReturnType<typeof createServiceClient>, userId: string, start: string, end: string) {
+  const [tasks, reminders, goals, people, facts] = await Promise.all([
     db
       .from('tasks')
       .select('title, due_at, status')
@@ -111,40 +167,7 @@ export async function loadAgentContext(userId: string, now: Date): Promise<Agent
       .order('created_at', { ascending: false })
       .limit(MAX_FACTS),
   ])
-
-  if (tasksRes.error) warnSection('today tasks', tasksRes.error.message)
-  if (remindersRes.error) warnSection('today reminders', remindersRes.error.message)
-  if (goalsRes.error) warnSection('active goals', goalsRes.error.message)
-  if (peopleRes.error) warnSection('key people', peopleRes.error.message)
-  if (factsRes.error) warnSection('recent facts', factsRes.error.message)
-
-  const nowMs = now.getTime()
-  const startMs = Date.parse(start)
-  const tasks: AgentContextTask[] = (tasksRes.error ? [] : tasksRes.data ?? [])
-    .filter((t): t is typeof t & { due_at: string } => t.due_at !== null)
-    .map((t) => {
-      const dueMs = Date.parse(t.due_at)
-      return {
-        title: oneLine(t.title),
-        due: formatInTimezone(t.due_at, timezone, dueMs < startMs ? DATE_TIME : TIME),
-        overdue: dueMs < nowMs,
-      }
-    })
-
-  // A reminder whose task is done or cancelled comes back with task null; drop it here too.
-  const reminders: AgentContextReminder[] = (remindersRes.error ? [] : remindersRes.data ?? [])
-    .filter((r) => r.task !== null && r.task.status !== 'done' && r.task.status !== 'cancelled')
-    .map((r) => ({ title: oneLine(r.task!.title), at: formatInTimezone(r.remind_at, timezone, TIME) }))
-
-  const goals: AgentContextGoal[] = (goalsRes.error ? [] : goalsRes.data ?? [])
-    .map((g) => ({ title: oneLine(g.title), momentum: g.momentum }))
-
-  const people: AgentContextPerson[] = (peopleRes.error ? [] : peopleRes.data ?? [])
-    .map((p) => ({ name: oneLine(p.name), description: p.description ? oneLine(p.description) : null }))
-
-  const facts: string[] = (factsRes.error ? [] : factsRes.data ?? []).map((m) => oneLine(m.content))
-
-  return { timezone, today: { tasks, reminders }, goals, people, facts }
+  return { tasks, reminders, goals, people, facts }
 }
 
 type ItemKind = 'tasks' | 'reminders' | 'goals' | 'people' | 'facts'

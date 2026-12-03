@@ -207,6 +207,38 @@ describe('loadAgentContext and renderAgentContext', () => {
     expect(json.today.tasks.map(t => t.title)).toEqual(['Late tonight task'])
   })
 
+  describe('AC2: the local day bounds hold across DST changes in a positive-offset timezone (Australia/Sydney)', () => {
+    const sydney = [{ id: USER_ID, timezone: 'Australia/Sydney' }]
+    async function reminderTitles(now: string, reminders: Row[]) {
+      installFake({ profiles: sydney, task_reminders: reminders })
+      return renderAgentContext(await loadAgentContext(USER_ID, new Date(now))).json.today.reminders
+    }
+
+    // DST ends 2026-04-05 03:00 AEDT (+11 → +10): local midnight Apr 5 is 2026-04-04T13:00Z.
+    const aprilEnd = [
+      reminder('r-apr-before', 'Apr 4 23:30 reminder', '2026-04-04T12:30:00.000Z'),
+      reminder('r-apr-after', 'Apr 5 00:30 reminder', '2026-04-04T13:30:00.000Z'),
+    ]
+    it('the day DST ends starts at its real midnight', async () => {
+      expect(await reminderTitles('2026-04-05T02:00:00.000Z', aprilEnd)).toEqual([{ title: 'Apr 5 00:30 reminder', at: '12:30 AM' }])
+    })
+    it('the day before DST ends stops at that midnight', async () => {
+      expect(await reminderTitles('2026-04-04T02:00:00.000Z', aprilEnd)).toEqual([{ title: 'Apr 4 23:30 reminder', at: '11:30 PM' }])
+    })
+
+    // DST starts 2026-10-04 02:00 AEST (+10 → +11): local midnight Oct 4 is 2026-10-03T14:00Z.
+    const octoberStart = [
+      reminder('r-oct-before', 'Oct 3 23:30 reminder', '2026-10-03T13:30:00.000Z'),
+      reminder('r-oct-after', 'Oct 4 00:30 reminder', '2026-10-03T14:30:00.000Z'),
+    ]
+    it('the day DST starts begins at its real midnight', async () => {
+      expect(await reminderTitles('2026-10-04T02:00:00.000Z', octoberStart)).toEqual([{ title: 'Oct 4 00:30 reminder', at: '12:30 AM' }])
+    })
+    it('the day before DST starts runs to that midnight', async () => {
+      expect(await reminderTitles('2026-10-03T02:00:00.000Z', octoberStart)).toEqual([{ title: 'Oct 3 23:30 reminder', at: '11:30 PM' }])
+    })
+  })
+
   it('AC3: Active goals lists only active goals with title and momentum, at most 8', async () => {
     const many = Array.from({ length: 12 }, (_, i) => ({
       id: `goal-many-${i}`, user_id: USER_ID, title: `Goal ${String(i).padStart(2, '0')}`, momentum: 'stable', status: 'active',
