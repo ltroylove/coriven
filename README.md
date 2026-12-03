@@ -59,7 +59,6 @@ that carry most of the weight:
 | **Web** | Next.js 15 (App Router), React 19, TypeScript strict mode, Tailwind 4 |
 | **Data** | Supabase Postgres + Auth, row-level security on every table, 30 SQL-first migrations |
 | **AI** | Anthropic Claude with tool use |
-| **Cache** | Upstash Redis for the assembled context package |
 | **Desktop** | Tauri tray client (Windows-first) |
 
 **Scale:** 176 TypeScript source files in the web app, 55 test files, 30 migrations, 9 ADRs,
@@ -79,7 +78,7 @@ Docs/         open work, architecture and ADRs; the per-wave records are in Docs
 
 ```bash
 npm install
-cp .env.example .env.local     # fill in Supabase, Anthropic, and Upstash credentials
+cp .env.example .env.local     # fill in Supabase and Anthropic credentials
 npm run dev                    # web app
 npm run tray:dev               # desktop tray client
 ```
@@ -90,8 +89,8 @@ npm run lint
 npm run test
 ```
 
-Requires a Supabase project (apply `supabase/migrations` in order), an Anthropic API key, and an
-Upstash Redis instance. No credentials are committed; `.env.example` lists every variable needed.
+Requires a Supabase project (apply `supabase/migrations` in order) and an Anthropic API key. No
+credentials are committed; `.env.example` lists every variable needed.
 
 ## License
 

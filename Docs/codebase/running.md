@@ -18,8 +18,8 @@ How to install, check and start the code. The commands a Doctrine Developer run 
 `npm run build` (`next build`) is deliberately not the build check: it needs live environment
 variables (`CLAUDE.md`).
 
-The tests are written to need no network or database: Anthropic, Gemini, Supabase, Nango and
-Upstash are mocked. That every test file holds to this is [UNVERIFIED]; running `npm test` with
+The tests are written to need no network or database: Anthropic, Gemini, Supabase and Nango
+are mocked. That every test file holds to this is [UNVERIFIED]; running `npm test` with
 the network off would settle it.
 
 ## Configuration
@@ -34,7 +34,6 @@ reads:
 | `SUPABASE_SERVICE_ROLE_KEY` | `createServiceClient` (server only). |
 | `ANTHROPIC_API_KEY` | `lib/anthropic.ts` and other model calls. |
 | `GEMINI_API_KEY` | Memory embeddings (`lib/memory/embedding.ts`) and `scripts/reembed-memories.ts`. |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | The Sentinel cache; optional, skipped when unset. |
 | `NANGO_SECRET_KEY`, `NANGO_HOST`, `NEXT_PUBLIC_NANGO_HOST` | Email and calendar connections. |
 | `CRON_SECRET` | Every `/api/cron/*` route. |
 | `NEXT_PUBLIC_APP_URL` | The app's own host, kept in the egress allowlist (`lib/security/egress.ts`). |

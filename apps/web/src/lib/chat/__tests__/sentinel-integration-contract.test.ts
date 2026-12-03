@@ -40,8 +40,7 @@ vi.mock('@/lib/anthropic', () => ({
   EXTRACTION_MODEL: 'claude-haiku-4-5-20251001',
 }))
 
-const UPSTASH_MARKER = 'SENTINEL_MARKER_ENTITY_UNIQUE_STRING'
-const SUPABASE_MARKER = 'SUPABASE_FALLBACK_MARKER_UNIQUE_STRING'
+const SUPABASE_MARKER = 'SENTINEL_CONTEXT_MARKER_UNIQUE_STRING'
 
 /**
  * Build a table-aware Supabase service-client mock.
@@ -78,47 +77,7 @@ function makeEngineServiceClientMock() {
 describe('Sentinel Integration Contract', () => {
   beforeEach(() => vi.resetModules())
 
-  it('chat engine reads Sentinel package before generating (Upstash hit)', async () => {
-    let capturedSystem = ''
-
-    const { loadMemoryContext } = await import('@/lib/memory/context-loader')
-    vi.mocked(loadMemoryContext).mockResolvedValue({
-      entityProfiles: [{ id: 'e1', name: UPSTASH_MARKER, type: 'person', aliases: [], mention_count: 0, recency_weight: 1, last_mentioned: null, description: null, user_id: 'u1', created_at: '', updated_at: '' }],
-      memories: [],
-      summaries: [],
-      userContext: null,
-      source: 'upstash',
-    })
-
-    const { anthropic } = await import('@/lib/anthropic')
-    const mockStream = {
-      on: vi.fn().mockReturnThis(),
-      done: vi.fn().mockResolvedValue(undefined),
-      finalMessage: vi.fn().mockResolvedValue({ content: [], stop_reason: 'end_turn' }),
-      [Symbol.asyncIterator]: async function* () { yield { type: 'message_stop' } },
-    }
-    vi.mocked(anthropic.messages.stream).mockImplementation(((params: { system?: string }) => {
-      capturedSystem = params.system ?? ''
-      return mockStream as never
-    }) as never)
-
-    // Mock Supabase for message persistence (conversations + generic tables)
-    const { createServiceClient } = await import('@/lib/supabase/server')
-    vi.mocked(createServiceClient).mockReturnValue(makeEngineServiceClientMock() as never)
-
-    const { runChatEngine } = await import('@/lib/chat/engine')
-    const events: unknown[] = []
-    await runChatEngine({
-      userId: 'user-1',
-      conversationId: 'conv-1',
-      clientMessages: [{ id: 'msg-1', role: 'user', content: [{ type: 'text', text: 'Hello Coriven' }], created_at: new Date().toISOString() }],
-      send: (event) => { events.push(event) },
-    })
-
-    expect(capturedSystem).toContain(UPSTASH_MARKER)
-  })
-
-  it('chat engine uses Supabase package when Upstash misses', async () => {
+  it('AC5: chat engine puts the sentinel_context package (source supabase) into the system prompt', async () => {
     let capturedSystem = ''
 
     const { loadMemoryContext } = await import('@/lib/memory/context-loader')
@@ -156,7 +115,7 @@ describe('Sentinel Integration Contract', () => {
     expect(capturedSystem).toContain(SUPABASE_MARKER)
   })
 
-  it('chat still works when loadMemoryContext returns empty inline context', async () => {
+  it('AC5: chat still works when loadMemoryContext returns empty inline context', async () => {
     const { loadMemoryContext } = await import('@/lib/memory/context-loader')
     vi.mocked(loadMemoryContext).mockResolvedValue({
       entityProfiles: [], memories: [], summaries: [], userContext: null, source: 'inline',

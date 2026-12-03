@@ -84,7 +84,7 @@ under `src/`; `@/*` maps to `apps/web/src/*`.
 | `chat/engine.ts` | `runChatEngine`: loads tool permissions, sentinel mode and constraints; loads memory context; builds the system prompt; runs the Anthropic tool-use loop (up to 10 turns); gates each tool call; saves messages to `conversations` and `conversation_messages`; fires the Sentinel. |
 | `chat/tools/registry.ts`, `handlers.ts` | The adapter that types the tool definitions from `@personal-assistant/types` as `Anthropic.Tool` (`TOOL_REGISTRY`, and `ALL_TOOL_NAMES` re-exported) and `executeToolHandler`, which dispatches by name to a handler. Handlers use the service-role client and filter on `user_id` themselves. |
 | `chat/constraints/` | `loadConstraintsForUser` and `evaluateConstraint`, the pre-action gate (ADR-007). |
-| `memory/` | `sentinel.ts` (`runSentinel`: Haiku extraction, entity upserts, fact writes, package assembly, dual write to Upstash and `sentinel_context`), `context-loader.ts` (three-tier read: Upstash, then `sentinel_context`, then inline), `context.ts` (`assembleContext`), `writer.ts`, `embedding.ts` (Gemini `gemini-embedding-2` at 1536 dimensions: `embedMemory`/`embedMemories` for stored memories, `embedQuery` for searches, `MEMORY_MATCH_THRESHOLD` for every `match_memories` call), `reembed.ts` (`reembedMemories`: re-embeds every stored memory, run by `scripts/reembed-memories.ts`; no `@/` imports), `tools.ts` (handlers for the memory tools). |
+| `memory/` | `sentinel.ts` (`runSentinel`: Haiku extraction, entity upserts, fact writes, package assembly, a single write to `sentinel_context`), `context-loader.ts` (two-tier read: `sentinel_context`, then inline), `context.ts` (`assembleContext`), `writer.ts`, `embedding.ts` (Gemini `gemini-embedding-2` at 1536 dimensions: `embedMemory`/`embedMemories` for stored memories, `embedQuery` for searches, `MEMORY_MATCH_THRESHOLD` for every `match_memories` call), `reembed.ts` (`reembedMemories`: re-embeds every stored memory, run by `scripts/reembed-memories.ts`; no `@/` imports), `tools.ts` (handlers for the memory tools). |
 | `approvals/` | `payload-validator.ts`, `audit.ts` (`writeAudit` to `audit_log`), `executors/router.ts` (`executeApprovedAction`: claims the row, re-checks constraints, runs the email or calendar executor, writes the terminal status and audit). |
 | `jobs/` | Job logic behind the crons and some tools: `briefing.ts`, `weekly-review.ts`, `momentum.ts`, `meeting-prep.ts`, `detect-patterns.ts`. |
 | `email/`, `calendar/`, `integrations/nango.ts` | Provider access through Nango tokens; inbox triage, follow-up detection, calendar sync. |
@@ -102,7 +102,7 @@ right; `Docs/open-work.md` U-1 moves the chat to the right. `providers/` holds t
 panel and timezone contexts.
 
 - **Depends on:** `packages/types/`, the Supabase database defined by `supabase/migrations/`,
-  Anthropic, Gemini (embeddings), Nango, Upstash (optional).
+  Anthropic, Gemini (embeddings), Nango.
 - **Used by:** browsers, Vercel Cron, and the tray.
 
 ## `packages/`

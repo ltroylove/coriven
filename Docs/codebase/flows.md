@@ -46,8 +46,8 @@ to them [UNVERIFIED].
      `behavioral_constraints` (a load failure is logged and the turn continues without them);
    - in `sync` mode, saves the user message and waits for `runSentinel` up to
      `SENTINEL_SYNC_TIMEOUT_MS` (default 8000), sending a `context_building` event;
-   - loads memory context with `loadMemoryContext`: Upstash (2 s timeout), then the
-     `sentinel_context` row (5 s), then inline `assembleContext`;
+   - loads memory context with `loadMemoryContext`: the `sentinel_context` row (5 s timeout,
+     rejected when older than 24 hours), then inline `assembleContext`;
    - builds the system prompt: task rules, memory sections marked as data not instructions, the
      constraint notice, a cross-context section when two or more read stores are enabled, and the
      list of disabled tools;
@@ -76,8 +76,7 @@ to them [UNVERIFIED].
    the row is still written, with a `null` embedding.
 4. `assembleContext` builds the package (entity profiles, relevant memories via the
    `match_memories` RPC, recent summaries, user context).
-5. The package is written to Upstash (24-hour TTL, key `sentinel:context:<userId>`, only when the
-   Upstash variables are set) and to `sentinel_context`.
+5. The package is written to `sentinel_context`, its only store, with one upsert on `user_id`.
 
 ## Actions that need approval
 
