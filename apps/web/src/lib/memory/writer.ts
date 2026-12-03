@@ -54,42 +54,53 @@ export async function classifyAndWriteMemory(
 
   if (classified.op === 'DELETE' && classified.supersedes) {
     // Insert a tombstone row so the superseded chain is intact
-    const { data: tombstone } = await supabase
+    const { data: tombstone, error } = await supabase
       .from('memories')
       .insert({ user_id: userId, content: '__deleted__', source: 'tombstone' })
       .select('id')
       .single()
-    if (tombstone) {
-      await supabase
-        .from('memories')
-        .update({ superseded_by: tombstone.id })
-        .eq('id', classified.supersedes)
-        .eq('user_id', userId)
-    }
+    if (error || !tombstone) throw writeFailed('tombstone insert', error)
+    await supersede(supabase, userId, classified.supersedes, tombstone.id)
     return
   }
 
   if (classified.op === 'UPDATE' && classified.supersedes) {
     // Mark old memory superseded
-    const { data: newMem } = await supabase
+    const { data: newMem, error } = await supabase
       .from('memories')
       .insert({ user_id: userId, content: newFact, embedding: embeddingValue, source })
       .select('id')
       .single()
-    if (newMem) {
-      await supabase
-        .from('memories')
-        .update({ superseded_by: newMem.id })
-        .eq('id', classified.supersedes)
-        .eq('user_id', userId)
-    }
+    if (error || !newMem) throw writeFailed('insert', error)
+    await supersede(supabase, userId, classified.supersedes, newMem.id)
     return
   }
 
   // ADD
-  await supabase
+  const { error } = await supabase
     .from('memories')
     .insert({ user_id: userId, content: newFact, embedding: embeddingValue, source })
+  if (error) throw writeFailed('insert', error)
+}
+
+// A write the database refuses throws, so a caller never reports an unsaved memory as saved.
+// The message names the step and the database's error, never the memory's text.
+function writeFailed(step: string, error: { message: string } | null): Error {
+  return new Error(`Memory ${step} failed${error ? `: ${error.message}` : ''}`)
+}
+
+async function supersede(
+  supabase: ReturnType<typeof createServiceClient>,
+  userId: string,
+  oldId: string,
+  newId: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from('memories')
+    .update({ superseded_by: newId })
+    .eq('id', oldId)
+    .eq('user_id', userId)
+  if (error) throw writeFailed('supersede', error)
 }
 
 function classify(
