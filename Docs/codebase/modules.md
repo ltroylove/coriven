@@ -150,9 +150,9 @@ Operator scripts, run from the root with `npx tsx`. Not a workspace: `npm run ty
 The Supabase project definition for the local stack.
 
 - `config.toml`: `project_id = "coriven"`, Postgres 17, local ports 54420–54429 (API 54421, DB
-  54422, Studio 54423, Inbucket 54424, analytics 54427, pooler 54429, shadow DB 54420). Auth
-  `site_url` and redirect URLs still name port 3000, and the edge runtime inspector is on 8083;
-  `Docs/open-work.md` E-4 changes all three.
+  54422, Studio 54423, the `[local_smtp]` email-testing server 54424, analytics 54427, pooler
+  54429, shadow DB 54420). Auth `site_url` and redirect URLs still name port 3000, and the edge
+  runtime inspector is on 8083; `Docs/open-work.md` E-4 changes all three.
 - `config.toml` enables seeding on `db reset`, but no seed file is tracked.
 - **Used by:** `npx supabase start` / `db reset` locally. Production is a linked project the
   operator manages; only the operator runs `npx supabase db push`.
