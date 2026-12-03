@@ -57,7 +57,7 @@ under `src/`; `@/*` maps to `apps/web/src/*`.
 
 | Path | What it holds |
 |---|---|
-| `src/middleware.ts` | Refreshes the Supabase session on every request and redirects unauthenticated requests to `/signin`, except `/`, `/signin*`, `/api/auth*`, and Bearer calls to the paths in `TRAY_API_ROUTES`. |
+| `src/middleware.ts` | Refreshes the Supabase session on every request and redirects unauthenticated requests to `/signin`, except `/`, `/signin*`, `/api/auth*`, and Bearer calls to the paths in `TRAY_API_ROUTES`. `/api/agent` and `/api/agent/*` are never redirected, with or without a Bearer header: the agent routes are token-only and return their own 401 JSON. |
 | `next.config.ts` | Transpiles `@personal-assistant/types`; permanent redirects for retired routes (`/chat`, `/today` → `/`, `/approvals` → `/activity`, `/memory` and `/constraints` → `/settings/…`). |
 | `vitest.config.ts`, `vitest.setup.ts` | Test config: `node` environment by default, `globals: true`, jest-dom matchers, a `scrollIntoView` stub. |
 | `eslint.config.mjs` | `next/core-web-vitals` and `next/typescript`. |
@@ -75,6 +75,7 @@ under `src/`; `@/*` maps to `apps/web/src/*`.
 | `api/cron/*/route.ts` | Scheduled jobs, `GET`, guarded by `Authorization: Bearer $CRON_SECRET` (timing-safe compare): `nightly`, `daily-briefing`, `email-poll`, `calendar-sync`, `meeting-prep`, `followup-detection`, `detect-patterns`, `weekly-review`. |
 | `api/tasks/`, `api/briefing/`, `api/approvals/pending/`, `api/patterns/` | The routes the tray calls, using `createApiServerClient` (Bearer JWT or cookie). `api/tasks/route.ts` and `api/tasks/[id]/route.ts` serve tasks to the browser. |
 | `api/tools/[toolName]/route.ts` | Turns a chat tool on or off for the user (`tool_permissions`), called from Settings. |
+| `api/agent/tools/[name]/route.ts` | `POST`: runs one tool for a terminal client. Token-authenticated through `authenticateAgentRequest` (never a browser session); 401 without a valid token, 404 for a name not in `ALL_TOOL_NAMES`, 400 for a body that isn't a JSON object. Otherwise it runs the tool through `runTool` with source `claude-code` and returns `{ content, is_error }` with status 200, a blocked or failed tool included. |
 | `api/auth/callback/route.ts` | Supabase Auth callback. |
 
 **`src/lib/` — the logic**
@@ -88,7 +89,7 @@ under `src/`; `@/*` maps to `apps/web/src/*`.
 | `approvals/` | `payload-validator.ts`, `audit.ts` (`writeAudit` to `audit_log`), `executors/router.ts` (`executeApprovedAction`: claims the row, re-checks constraints, runs the email or calendar executor, writes the terminal status and audit). |
 | `jobs/` | Job logic behind the crons and some tools: `briefing.ts`, `weekly-review.ts`, `momentum.ts`, `meeting-prep.ts`, `detect-patterns.ts`. |
 | `email/`, `calendar/`, `integrations/nango.ts` | Provider access through Nango tokens; inbox triage, follow-up detection, calendar sync. |
-| `agent/` | Personal access tokens for the agent routes (ADR-016). `token.ts`: `generateAgentToken` (`cvn_` plus 32 random bytes, base64url), `hashAgentToken` (SHA-256 hex), `AGENT_TOKEN_PATTERN`. `auth.ts`: `authenticateAgentRequest`, which reads only `Authorization: Bearer cvn_…`, looks up the unrevoked row by hash with the service-role client, and returns `{ userId, tokenId }` or null. No route uses it yet. |
+| `agent/` | Personal access tokens for the agent routes (ADR-016). `token.ts`: `generateAgentToken` (`cvn_` plus 32 random bytes, base64url), `hashAgentToken` (SHA-256 hex), `AGENT_TOKEN_PATTERN`. `auth.ts`: `authenticateAgentRequest`, which reads only `Authorization: Bearer cvn_…`, looks up the unrevoked row by hash with the service-role client, and returns `{ userId, tokenId }` or null. `api/agent/tools/[name]/route.ts` authenticates with it. |
 | `supabase/` | The client factories: `server.ts` (`createServiceClient`, service-role, server only), `auth-server.ts` (cookie session, RLS), `api-server.ts` (Bearer or cookie), `auth-client.ts` (browser), `client.ts` (anon). |
 | `security/egress.ts` | `neutralizeUntrustedOutput`, used on email content returned to the model. |
 | `surfaces/registry.ts` | The UI surfaces (rail entries, routes, which tools belong to each) and `surfaceForPathname`. |
