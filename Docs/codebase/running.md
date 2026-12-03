@@ -18,7 +18,7 @@ How to install, check and start the code. The commands a Doctrine Developer run 
 `npm run build` (`next build`) is deliberately not the build check: it needs live environment
 variables (`CLAUDE.md`).
 
-The tests are written to need no network or database: Anthropic, OpenAI, Supabase and Nango
+The tests are written to need no network or database: Anthropic, Gemini, Supabase and Nango
 are mocked. That every test file holds to this is [UNVERIFIED]; running `npm test` with
 the network off would settle it.
 
@@ -33,7 +33,7 @@ reads:
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Every Supabase client, the middleware; also the tray build (`apps/tray/scripts/bundle-deps.js`). |
 | `SUPABASE_SERVICE_ROLE_KEY` | `createServiceClient` (server only). |
 | `ANTHROPIC_API_KEY` | `lib/anthropic.ts` and other model calls. |
-| `OPENAI_API_KEY` | Embeddings (`lib/memory/embedding.ts`). |
+| `GEMINI_API_KEY` | Memory embeddings (`lib/memory/embedding.ts`) and `scripts/reembed-memories.ts`. |
 | `NANGO_SECRET_KEY`, `NANGO_HOST`, `NEXT_PUBLIC_NANGO_HOST` | Email and calendar connections. |
 | `CRON_SECRET` | Every `/api/cron/*` route. |
 | `NEXT_PUBLIC_APP_URL` | The app's own host, kept in the egress allowlist (`lib/security/egress.ts`). |
@@ -54,6 +54,22 @@ npx supabase gen types typescript --local > apps/web/src/types/supabase.ts
 
 The stack is project `coriven` on ports 54420–54429 (API 54421, Studio 54423). Never run
 `npx supabase db push`: it pushes to the linked production project, and only the operator does it.
+
+## Re-embedding memories
+
+Every stored memory's vector must come from the current embedding model (Gemini
+`gemini-embedding-2`): vectors from different models can't be compared. After a model change, the
+operator re-embeds them all:
+
+```bash
+npx tsx --env-file=.env.local scripts/reembed-memories.ts           # dry run: embeds, writes nothing
+npx tsx --env-file=.env.local scripts/reembed-memories.ts --apply   # writes each row's embedding
+```
+
+It reads `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `GEMINI_API_KEY` from the
+environment (here from `.env.local`; the script itself reads no `.env` file), pages through
+`memories` by `id`, skips tombstones, writes only `embedding`, and prints the counts and the ids
+that failed. Against production, the operator runs it with production's values.
 
 ## Starting the web app
 

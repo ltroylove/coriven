@@ -1,5 +1,10 @@
 import { createServiceClient } from '@/lib/supabase/server'
-import { generateEmbedding } from '@/lib/memory/embedding'
+import { embedMemory, MEMORY_MATCH_THRESHOLD } from '@/lib/memory/embedding'
+
+// Above this similarity a new fact is taken to restate an existing memory (UPDATE or DELETE).
+// Both sides are embedded as stored memories, with the same prefix, so a restatement scores close
+// to 1. Kept at 0.92 for Gemini vectors; unverified until the operator's searches after re-embed.
+const SUPERSEDE_SIMILARITY = 0.92
 
 type WriteOp = 'ADD' | 'UPDATE' | 'DELETE' | 'NOOP'
 
@@ -16,19 +21,31 @@ export async function classifyAndWriteMemory(
 ): Promise<void> {
   const supabase = createServiceClient()
 
-  // Find similar existing memories
-  let similar: Array<{ id: string; content: string; similarity: number }> = []
+  // Embed once, as a stored memory; the vector serves both the similar-memory search and the row.
+  // Fail-open: if embedding fails, the memory is still persisted with a NULL embedding so it is
+  // not lost. scripts/reembed-memories.ts can fill it in later.
+  let embedding: number[] | null = null
   try {
-    const embedding = await generateEmbedding(newFact)
-    const { data } = await supabase.rpc('match_memories', {
-      query_embedding: JSON.stringify(embedding),
-      match_user_id: userId,
-      match_count: 5,
-      match_threshold: 0.7,
-    })
-    similar = data ?? []
+    embedding = await embedMemory(newFact)
   } catch {
-    // If embedding fails, default to ADD
+    console.warn('[writer] Embedding generation failed; persisting memory without embedding')
+  }
+  const embeddingValue = embedding ? JSON.stringify(embedding) : null
+
+  // Find similar existing memories. Without an embedding, or if the search fails, default to ADD.
+  let similar: Array<{ id: string; content: string; similarity: number }> = []
+  if (embeddingValue) {
+    try {
+      const { data } = await supabase.rpc('match_memories', {
+        query_embedding: embeddingValue,
+        match_user_id: userId,
+        match_count: 5,
+        match_threshold: MEMORY_MATCH_THRESHOLD,
+      })
+      similar = data ?? []
+    } catch {
+      // Search unavailable: treat as no similar memories.
+    }
   }
 
   const classified = classify(newFact, similar)
@@ -51,16 +68,6 @@ export async function classifyAndWriteMemory(
     }
     return
   }
-
-  // Fail-open: persist with NULL embedding if generation fails so the memory is not lost.
-  // The row can be backfilled once the embedding service recovers.
-  let embedding: number[] | null = null
-  try {
-    embedding = await generateEmbedding(newFact)
-  } catch {
-    console.warn('[writer] Embedding generation failed; persisting memory without embedding')
-  }
-  const embeddingValue = embedding ? JSON.stringify(embedding) : null
 
   if (classified.op === 'UPDATE' && classified.supersedes) {
     // Mark old memory superseded
@@ -89,8 +96,8 @@ function classify(
   newFact: string,
   similar: Array<{ id: string; content: string; similarity: number }>,
 ): ClassifiedWrite {
-  // High similarity (>0.92) = likely contradiction/update
-  const closeMatch = similar.find(m => m.similarity > 0.92)
+  // High similarity = likely contradiction/update
+  const closeMatch = similar.find(m => m.similarity > SUPERSEDE_SIMILARITY)
   if (!closeMatch) return { op: 'ADD' }
 
   // Simple heuristic: negation words suggest DELETE, otherwise UPDATE
