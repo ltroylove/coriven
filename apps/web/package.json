@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.105.0",
+    "@google/genai": "^3.6.1",
     "@nangohq/frontend": "^0.70.9",
     "@nangohq/node": "^0.70.9",
     "@personal-assistant/types": "*",
@@ -20,7 +21,6 @@
     "@upstash/redis": "^1.38.0",
     "lucide-react": "^1.21.0",
     "next": "^15.2.0",
-    "openai": "^6.45.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },

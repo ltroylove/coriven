@@ -1,5 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/server'
-import { generateEmbedding } from '@/lib/memory/embedding'
+import { embedQuery, MEMORY_MATCH_THRESHOLD } from '@/lib/memory/embedding'
 import type { EntityProfile, ConversationSummary, UserContext } from '@personal-assistant/types'
 
 export interface AssembledContext {
@@ -30,12 +30,12 @@ export async function assembleContext(
   // Layer 2: Semantic memories (top-k by cosine similarity)
   let memories: Array<{ id: string; content: string; similarity: number }> = []
   try {
-    const embedding = await generateEmbedding(latestUserMessage)
+    const embedding = await embedQuery(latestUserMessage)
     const { data: memData } = await supabase.rpc('match_memories', {
       query_embedding: JSON.stringify(embedding),
       match_user_id: userId,
       match_count: TOP_K_MEMORIES,
-      match_threshold: 0.7,
+      match_threshold: MEMORY_MATCH_THRESHOLD,
     })
     memories = memData ?? []
   } catch {

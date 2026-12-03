@@ -1,5 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/server'
-import { generateEmbedding } from '@/lib/memory/embedding'
+import { embedQuery, MEMORY_MATCH_THRESHOLD } from '@/lib/memory/embedding'
 import { classifyAndWriteMemory } from '@/lib/memory/writer'
 
 // ── save_memory ──────────────────────────────────────────────────────────────
@@ -22,12 +22,12 @@ export async function handleRecallMemories(
   let results: Array<{ id: string; content: string; similarity: number }> = []
 
   try {
-    const embedding = await generateEmbedding(input.query)
+    const embedding = await embedQuery(input.query)
     const { data } = await supabase.rpc('match_memories', {
       query_embedding: JSON.stringify(embedding),
       match_user_id: userId,
       match_count: limit,
-      match_threshold: 0.7,
+      match_threshold: MEMORY_MATCH_THRESHOLD,
     })
     results = data ?? []
   } catch {

@@ -84,7 +84,7 @@ under `src/`; `@/*` maps to `apps/web/src/*`.
 | `chat/engine.ts` | `runChatEngine`: loads tool permissions, sentinel mode and constraints; loads memory context; builds the system prompt; runs the Anthropic tool-use loop (up to 10 turns); gates each tool call; saves messages to `conversations` and `conversation_messages`; fires the Sentinel. |
 | `chat/tools/registry.ts`, `handlers.ts` | The adapter that types the tool definitions from `@personal-assistant/types` as `Anthropic.Tool` (`TOOL_REGISTRY`, and `ALL_TOOL_NAMES` re-exported) and `executeToolHandler`, which dispatches by name to a handler. Handlers use the service-role client and filter on `user_id` themselves. |
 | `chat/constraints/` | `loadConstraintsForUser` and `evaluateConstraint`, the pre-action gate (ADR-007). |
-| `memory/` | `sentinel.ts` (`runSentinel`: Haiku extraction, entity upserts, fact writes, package assembly, dual write to Upstash and `sentinel_context`), `context-loader.ts` (three-tier read: Upstash, then `sentinel_context`, then inline), `context.ts` (`assembleContext`), `writer.ts`, `embedding.ts` (OpenAI), `tools.ts` (handlers for the memory tools). |
+| `memory/` | `sentinel.ts` (`runSentinel`: Haiku extraction, entity upserts, fact writes, package assembly, dual write to Upstash and `sentinel_context`), `context-loader.ts` (three-tier read: Upstash, then `sentinel_context`, then inline), `context.ts` (`assembleContext`), `writer.ts`, `embedding.ts` (Gemini `gemini-embedding-2` at 1536 dimensions: `embedMemory`/`embedMemories` for stored memories, `embedQuery` for searches, `MEMORY_MATCH_THRESHOLD` for every `match_memories` call), `reembed.ts` (`reembedMemories`: re-embeds every stored memory, run by `scripts/reembed-memories.ts`; no `@/` imports), `tools.ts` (handlers for the memory tools). |
 | `approvals/` | `payload-validator.ts`, `audit.ts` (`writeAudit` to `audit_log`), `executors/router.ts` (`executeApprovedAction`: claims the row, re-checks constraints, runs the email or calendar executor, writes the terminal status and audit). |
 | `jobs/` | Job logic behind the crons and some tools: `briefing.ts`, `weekly-review.ts`, `momentum.ts`, `meeting-prep.ts`, `detect-patterns.ts`. |
 | `email/`, `calendar/`, `integrations/nango.ts` | Provider access through Nango tokens; inbox triage, follow-up detection, calendar sync. |
@@ -102,7 +102,7 @@ right; `Docs/open-work.md` U-1 moves the chat to the right. `providers/` holds t
 panel and timezone contexts.
 
 - **Depends on:** `packages/types/`, the Supabase database defined by `supabase/migrations/`,
-  Anthropic, OpenAI, Nango, Upstash (optional).
+  Anthropic, Gemini (embeddings), Nango, Upstash (optional).
 - **Used by:** browsers, Vercel Cron, and the tray.
 
 ## `packages/`
@@ -127,6 +127,19 @@ the web app consumes the source (`transpilePackages` in `next.config.ts`, an ali
 - `src/__tests__/`: `task.test.ts` and `tool-definitions.test.ts`.
 - **Depends on:** nothing.
 - **Used by:** `apps/web/`. The tray does not use it.
+
+## `scripts/`
+
+Operator scripts, run from the root with `npx tsx`. Not a workspace: `npm run typecheck`,
+`npm run lint` and `npm test` don't cover it, so each script is a thin wrapper over logic in
+`apps/web/src/`, imported by relative path.
+
+- `reembed-memories.ts`: re-embeds every stored memory with Gemini through `reembedMemories`
+  (`apps/web/src/lib/memory/reembed.ts`). A dry run unless `--apply` is passed; reads
+  `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `GEMINI_API_KEY` from the
+  environment and prints the counts and failed ids.
+- **Depends on:** `apps/web/src/lib/memory/`, `@supabase/supabase-js`.
+- **Used by:** the operator, by hand (see `running.md`).
 
 ## `supabase/`
 

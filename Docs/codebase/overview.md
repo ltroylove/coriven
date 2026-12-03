@@ -26,7 +26,8 @@ The repository is an npm workspaces monorepo (`apps/*`, `packages/*`).
 - **Supabase**: Postgres, Auth (cookie sessions in the browser, Bearer JWTs from the tray), pgvector.
 - **Anthropic** (`@anthropic-ai/sdk`): `claude-sonnet-4-6` for chat, `claude-haiku-4-5-20251001`
   for memory extraction and other cheap calls (`apps/web/src/lib/anthropic.ts`).
-- **OpenAI**: embeddings for memory search (`apps/web/src/lib/memory/embedding.ts`).
+- **Gemini** (`@google/genai`): `gemini-embedding-2` embeddings for memory search
+  (`apps/web/src/lib/memory/embedding.ts`), decision 006.
 - **Upstash Redis**: optional cache for the memory context package; skipped when its variables are
   unset. `Docs/open-work.md` (S-8, decision 005) plans to remove it.
 - **Nango**: OAuth connections for email and calendar providers (`apps/web/src/lib/integrations/nango.ts`).
@@ -39,7 +40,7 @@ The repository is an npm workspaces monorepo (`apps/*`, `packages/*`).
 Browser ──cookie session──▶ apps/web (pages, Server Actions, /api/chat SSE)
                                │  chat engine ─▶ Anthropic (tool use loop)
                                │       └─▶ tool handlers ─▶ Supabase (RLS tables)
-                               │  Sentinel (after each message) ─▶ Haiku + OpenAI ─▶ memory tables
+                               │  Sentinel (after each message) ─▶ Haiku + Gemini ─▶ memory tables
                                │                                  └─▶ sentinel_context (+ Upstash)
 Vercel Cron ──CRON_SECRET──▶ /api/cron/* ─▶ lib/jobs, lib/email, lib/calendar ─▶ Supabase, Nango
 Tray ──Bearer JWT──▶ /api/tasks/due, /api/briefing/*, /api/approvals/pending, /api/patterns/*
