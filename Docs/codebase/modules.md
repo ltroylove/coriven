@@ -135,8 +135,8 @@ the web app consumes the source (`transpilePackages` in `next.config.ts`, an ali
 ## `scripts/`
 
 Operator scripts, run from the root with `npx tsx`. Not a workspace: `npm run typecheck`,
-`npm run lint` and `npm test` don't cover it, so each script is a thin wrapper over logic in
-`apps/web/src/`, imported by relative path.
+`npm run lint` and `npm test` don't cover the TypeScript scripts, so each is a thin wrapper over
+logic in `apps/web/src/`, imported by relative path. `scripts/local/` has its own section.
 
 - `reembed-memories.ts`: re-embeds every stored memory with Gemini through `reembedMemories`
   (`apps/web/src/lib/memory/reembed.ts`). A dry run unless `--apply` is passed; reads
@@ -145,14 +145,40 @@ Operator scripts, run from the root with `npx tsx`. Not a workspace: `npm run ty
 - **Depends on:** `apps/web/src/lib/memory/`, `@supabase/supabase-js`.
 - **Used by:** the operator, by hand (see `running.md`).
 
+## `scripts/local/`
+
+Running the web app against the local Supabase stack. Plain Node ES modules (`.mjs`), no
+TypeScript; `npm test` runs their tests with `node --test "scripts/local/*.test.mjs"`.
+
+- `local-env.mjs`: the rules, as pure functions with no I/O. `parseStatusEnv` reads `API_URL`,
+  `ANON_KEY` and `SERVICE_ROLE_KEY` from `npx supabase status -o env`; `assertLocalUrl` throws
+  unless the hostname is exactly `127.0.0.1` or `localhost`; `BLANKED_VARS` lists the live or paid
+  credentials; `buildLocalEnv` copies an env, points the three Supabase variables at the stack,
+  sets every blanked name to `""` (so `.env.local` cannot fill it in), and sets `PORT` and
+  `NEXT_PUBLIC_APP_URL` to `LOCAL_PORT`, 3200.
+- `dev-local.mjs` (`npm run dev:local`): reads the status (`readLocalStatus`), builds the env, and
+  runs `next dev --turbopack -p 3200` in `apps/web`; exits non-zero if the stack is down or not
+  local.
+- `test-users.mjs`: `TEST_USERS`, the made-up `@example.test` accounts with a local-only password,
+  and `usersToCreate`, which leaves out emails that already exist.
+- `seed-test-users.mjs` (`npm run db:local:users`): lists the stack's users through the auth admin
+  API (`/auth/v1/admin/users`, service-role key) and creates the missing test accounts, confirmed.
+  Idempotent; refuses a non-local URL.
+- `*.test.mjs`: the rules (`local-env.test.mjs`), the accounts (`test-users.test.mjs`), and the
+  ports and start command in `package.json`, `apps/web/package.json`, `supabase/config.toml` and
+  `.doctrine/manifest.json` (`config-values.test.mjs`).
+- **Depends on:** the Supabase CLI (`supabase` in `apps/web`'s dev dependencies, through `npx`),
+  Next in `apps/web`.
+- **Used by:** the operator, and Doctrine Developer's start command (`commands.start`).
+
 ## `supabase/`
 
 The Supabase project definition for the local stack.
 
 - `config.toml`: `project_id = "coriven"`, Postgres 17, local ports 54420–54429 (API 54421, DB
   54422, Studio 54423, the `[local_smtp]` email-testing server 54424, analytics 54427, pooler
-  54429, shadow DB 54420). Auth `site_url` and redirect URLs still name port 3000, and the edge
-  runtime inspector is on 8083; `Docs/open-work.md` E-4 changes all three.
+  54429, shadow DB 54420, the edge runtime inspector 54428). Auth `site_url` and the redirect URL
+  are `http://127.0.0.1:3200`, where `npm run dev:local` serves.
 - `config.toml` enables seeding on `db reset`, but no seed file is tracked.
 - **Used by:** `npx supabase start` / `db reset` locally. Production is a linked project the
   operator manages; only the operator runs `npx supabase db push`.

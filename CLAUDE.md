@@ -45,14 +45,14 @@ Feature → `development` → `main`.
 
 The local stack is Supabase project `coriven` on ports 54420–54429 (`supabase/config.toml`), so it
 can run beside another project's stack on the default ports. `npx supabase start` builds it from
-empty and applies all 30 migrations; `npx supabase stop` stops it. A command to run the app
-against it (`npm run dev:local`) is item E-4 in `Docs/open-work.md`.
+empty and applies all 30 migrations; `npx supabase stop` stops it. `npm run db:local:users` seeds
+its made-up test account, and `npm run dev:local` runs the app against it with every live AI,
+Nango and payment key blanked (`Docs/codebase/running.md`).
 
 **Ports.** Coriven's local ports are 3200–3209 for the app and 54420–54429 for Supabase; port 3000
 is no app's. The slots: 3200 is `npm run dev:local` (the test slot, where Doctrine Tester points),
-3201 is `npm run dev`, 3202 a local production build, 3203 a Playwright `webServer`. Until E-4
-lands, `npm run dev` still serves on Next's default, 3000, and the auth redirect URLs in
-`supabase/config.toml` still name 3000.
+3201 is `npm run dev`, 3202 a local production build (`npm start` in `apps/web`), 3203 a
+Playwright `webServer`. The auth `site_url` and redirect URL in `supabase/config.toml` name 3200.
 
 ## Project structure
 

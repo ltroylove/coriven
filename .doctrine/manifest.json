@@ -15,7 +15,7 @@
     "test": "npm test",
     "testRelease": null,
     "testFiles": "npx vitest run {files}",
-    "start": null
+    "start": "npm run dev:local"
   },
   "scopeGuard": {
     "maxFiles": 20

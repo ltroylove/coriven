@@ -90,11 +90,11 @@ Nothing has been filed as an issue yet. The order follows the plan:
    Doctrine Developer (O-1).
 2. **The seam (S-1 to S-9)** comes before the CLI, because the gate has to be shared before a
    second client exists. S-1 first.
-3. **Environments (E-1 to E-4)** can run alongside the seam.
+3. **Environments (E-1 to E-3)** can run alongside the seam.
 4. **The CLI (L-1, L-2)** after S-4 to S-7; then the operator's setup (L-3 to L-5).
 5. **The backlog (BL-001, BL-003 to BL-005)** after the seam. They are small and can be undone.
 6. **The interface (U-1 to U-6)** last: it can be undone, and nothing else depends on it.
-7. **Tester (T-1, T-2)** once E-4 gives it a local app to test.
+7. **Tester (T-1, T-2)**: `npm run dev:local` gives it a local app to test.
 
 ## Phase 1: the repository is ready for Developer
 
@@ -260,29 +260,6 @@ Goal: Coriven runs somewhere real, and somewhere safe for tests. It can run alon
 - **Rests on:** plan, Phase 3 step 3.
 - **Done when:** a test reminder fires in the tray.
 
-### E-4. `npm run dev:local` and `npm run db:local:users` (code)
-
-- **What:** modelled on PrepForge's `scripts/local/`. `dev:local` reads the local stack's keys from
-  `supabase status`, refuses any address that is not local, blanks the Anthropic and Nango
-  variables, and serves on port **3200**. `db:local:users` seeds made-up test accounts. Then set
-  `commands.start` in `.doctrine/manifest.json` to `npm run dev:local`.
-  - **Ports**, from the ports schedule (Coriven is index 2): 3200 is the test slot
-    (`dev:local`, where Tester's environment points), `npm run dev` moves from Next's default 3000
-    to **3201**, a local production build (`next build`, then `next start`) uses **3202**, and a
-    Playwright `webServer`, if a suite ever starts its own, uses **3203**. The Supabase stack keeps
-    54420–54429.
-  - **`supabase/config.toml`:** set `[auth] site_url` and `additional_redirect_urls` to
-    `http://127.0.0.1:3200` (today `http://127.0.0.1:3000` and `https://127.0.0.1:3000`), and
-    `[edge_runtime] inspector_port` to **54428** (today 8083, which clashes with another project's
-    local stack).
-- **Why:** Developer and Tester need the app running against a database where a mistake costs
-  nothing, on ports no other local app claims.
-- **Rests on:** plan, Phase 3 step 4; the ports schedule in `ltroylove/doctrine-studio`
-  (`docs/ports_schedule/ports.md`).
-- **Done when:** both run against a fresh `npx supabase start`, a seeded account can sign in at
-  `http://127.0.0.1:3200`, pointing `dev:local` at a non-local address fails, `npm run dev` serves
-  on 3201, and the three `config.toml` values above are set.
-
 ## Phase 4: the CLI and Claude Code
 
 Goal: "remind me Friday at 3pm to water the plants", said in Claude Code, puts a task and its
@@ -417,7 +394,7 @@ happens in Claude Code, so the fix is smaller.
   exist: a visitor and a signed-in user. Coriven has no admin role: no role or admin column exists
   in `supabase/migrations/` (checked 2026-12-02).
 - **Why:** Tester tests Developer's pull requests against the local stack.
-- **Rests on:** plan, Phase 6. After E-4.
+- **Rests on:** plan, Phase 6. `npm run dev:local` and `npm run db:local:users` exist.
 - **Done when:** Tester runs against a pull request and reports.
 
 ### T-2. Tester's Sentinel step for Coriven (operator)
