@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -32,6 +32,14 @@ describe('openDatabase', () => {
     } finally {
       db.close()
     }
+  })
+
+  it('imports sqlite-vec only from vectors.ts (ADR-017)', () => {
+    const dbDir = join(__dirname, '..')
+    const importers = readdirSync(dbDir)
+      .filter(f => f.endsWith('.ts'))
+      .filter(f => /from ['"]sqlite-vec['"]/.test(readFileSync(join(dbDir, f), 'utf8')))
+    expect(importers).toEqual(['vectors.ts'])
   })
 
   it('opens a file in WAL mode with the cache, mmap and busy timeout set', () => {

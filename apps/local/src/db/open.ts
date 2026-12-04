@@ -1,7 +1,7 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
-import * as sqliteVec from 'sqlite-vec'
+import { loadVectorExtension } from './vectors'
 
 /**
  * Opens the SQLite file at `path` (or `:memory:`) with Coriven's pragmas, and loads sqlite-vec.
@@ -19,7 +19,7 @@ export function openDatabase(path: string): Database.Database {
   // Negative: a size in KiB, here 64 MiB.
   db.pragma('cache_size = -65536')
   db.pragma('mmap_size = 268435456')
-  sqliteVec.load(db)
+  loadVectorExtension(db)
   return db
 }
 

@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3'
+import * as sqliteVec from 'sqlite-vec'
 
 /**
  * The one module that reads and writes vectors, and the only code that calls sqlite-vec (ADR-017).
@@ -9,6 +10,11 @@ import type Database from 'better-sqlite3'
  */
 
 export const DEFAULT_DIMS = 1536
+
+/** Loads the sqlite-vec extension into `db`. `openDatabase` calls it, so every connection has it. */
+export function loadVectorExtension(db: Database.Database): void {
+  sqliteVec.load(db)
+}
 
 /**
  * Checks `v` and returns it as a unit-length float32 `Buffer`.
