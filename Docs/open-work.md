@@ -87,8 +87,7 @@ Each item has a kind, which says who can do it:
 
 | Id | What | Why |
 |---|---|---|
-| O-1 | Pause, then delete, the Supabase project | The hosted Vercel project was removed on 2026-12-04. The Supabase project is paused next, and deleted once A-3 works. |
-| O-2 | Rotate the Anthropic and Gemini keys | They were stored on the removed host. The new ones go in `%APPDATA%\coriven\config.json`. |
+| O-1 | Delete the Supabase project | It was paused on 2026-12-04, with the Vercel project already removed and the keys rotated. It is deleted once A-3 works. |
 | O-3 | Whether a backup copy leaves the PC, and where | An off-machine copy is a hosted copy (decision 007). Needed before B-3. |
 
 ## Where each item stands
