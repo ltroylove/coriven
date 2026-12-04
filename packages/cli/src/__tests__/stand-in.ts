@@ -108,11 +108,18 @@ export interface RunResult {
 /** Runs the CLI in-process with captured output. */
 export async function run(
   argv: string[],
-  options: { env: Record<string, string | undefined>; stdin?: string; isTTY?: boolean; hookTimeoutMs?: number },
+  options: {
+    env: Record<string, string | undefined>
+    /** One string, or the exact Buffer chunks the stream yields. */
+    stdin?: string | Buffer[]
+    isTTY?: boolean
+    hookTimeoutMs?: number
+  },
 ): Promise<RunResult> {
   let stdout = ''
   let stderr = ''
-  const stdin = Readable.from(options.stdin === undefined ? [] : [options.stdin]) as Io['stdin']
+  const chunks = options.stdin === undefined ? [] : Array.isArray(options.stdin) ? options.stdin : [options.stdin]
+  const stdin = Readable.from(chunks) as Io['stdin']
   if (options.isTTY) stdin.isTTY = true
   const code = await main(argv, {
     stdin,

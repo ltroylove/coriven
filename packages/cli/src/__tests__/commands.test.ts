@@ -10,7 +10,7 @@ let home: ReturnType<typeof tempHome>
 let env: Record<string, string>
 const outputs: RunResult[] = []
 
-async function cli(argv: string[], options: { stdin?: string; env?: Record<string, string> } = {}) {
+async function cli(argv: string[], options: { stdin?: string | Buffer[]; env?: Record<string, string> } = {}) {
   const result = await run(argv, { env: options.env ?? env, stdin: options.stdin })
   outputs.push(result)
   return result
@@ -174,6 +174,15 @@ describe('AC1: each subcommand sends the right request and prints the result', (
     expect(server.requests[0].authorization).toBe(`Bearer ${TOKEN}`)
     expect(JSON.parse(server.requests[0].body)).toEqual({ text: 'The test cat is grey' })
     expect(r.stdout).toBe('Facts:\n- The test cat is grey\n')
+  })
+
+  it('AC1: tell keeps a UTF-8 character that stdin splits across two chunks', async () => {
+    server.reply({ status: 200, body: { entities: [], facts: [], failed: [] } })
+    const bytes = Buffer.from('Café test note', 'utf8')
+    const split = bytes.indexOf(0xc3) + 1 // between the two bytes of é
+    const r = await cli(['tell'], { stdin: [bytes.subarray(0, split), bytes.subarray(split)] })
+    expect(r.code).toBe(0)
+    expect(JSON.parse(server.requests[0].body)).toEqual({ text: 'Café test note' })
   })
 
   it('AC1: recall POSTs recall_memories with query and limit and prints the matches', async () => {

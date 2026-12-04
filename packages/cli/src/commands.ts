@@ -128,16 +128,23 @@ function oneOf(value: string | undefined, allowed: readonly string[], flag: stri
   return value
 }
 
+// stdin is decoded with one streaming decoder for the whole stream, so a UTF-8 character split
+// across two chunks is kept whole rather than turned into replacement characters.
+const decodeChunk = (decoder: TextDecoder, chunk: string | Buffer): string =>
+  typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true })
+
 async function readAll(stdin: Io['stdin']): Promise<string> {
+  const decoder = new TextDecoder('utf-8')
   let text = ''
-  for await (const chunk of stdin) text += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
-  return text
+  for await (const chunk of stdin) text += decodeChunk(decoder, chunk)
+  return text + decoder.decode()
 }
 
 async function readFirstLine(stdin: Io['stdin']): Promise<string> {
+  const decoder = new TextDecoder('utf-8')
   let text = ''
   for await (const chunk of stdin) {
-    text += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+    text += decodeChunk(decoder, chunk)
     if (text.includes('\n')) break
   }
   return text.split(/\r?\n/)[0]
