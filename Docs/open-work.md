@@ -110,42 +110,6 @@ task and its reminder in `apps/local`, shows on a page with its source, and fire
 locked constraint blocks it. The data is one file outside the repository, and a backup of it
 restores.
 
-### A-1. The store (code)
-
-- **What:** `apps/local` as a new workspace, with a `db` module.
-  - `better-sqlite3` 13.x opens the database in WAL mode, with `cache_size` and `mmap_size` set.
-  - The path comes from config: `%APPDATA%\coriven\coriven.db` by default. Tests pass an in-memory
-    database or a file under the OS temp folder.
-  - **The migration runner:**
-    - applies numbered `.sql` files from `apps/local/migrations/` in order;
-    - records them in a migrations table;
-    - before each pending migration, copies the database with `db.backup()` to a timestamped file in
-      the backups folder.
-  - **The first migration** creates tables for:
-    - tasks (with `source`);
-    - reminders (a separate table, as ADR-004);
-    - constraints;
-    - the audit log (with `source`);
-    - tokens (hash, name, last used, revoked).
-  - Use `TEXT` ids (`crypto.randomUUID()`), ISO-8601 UTC `TEXT` times, and `CHECK` constraints where
-    `apps/web` used enums. There is no `user_id`.
-  - **The vectors module** (decision 008):
-    - `toBlob(vector)` normalises to unit length, rejects any non-finite value or wrong length, and
-      returns a float32 BLOB;
-    - `search(db, table, query, {k, where})` uses `vec_distance_cosine`, with a JavaScript
-      dot-product fallback behind one switch;
-    - `sqlite-vec` is pinned to exactly `0.1.9`.
-- **Why:** everything else stands on it. It is also where the riskiest parts live: the native addon on
-  Windows, the backups, and the sqlite-vec guards.
-- **Rests on:** plan, Phase 2 item 1; decisions 007 and 008.
-- **Done when:**
-  - tests on throwaway databases show:
-    - migrations apply once, and in order;
-    - a backup file is written before a migration, and restoring it gives back the data;
-    - the vectors module rejects NaN, Infinity, an all-zero vector and a wrong length;
-    - sqlite-vec and the fallback return the same top-k.
-  - `npm ci` from clean installs `better-sqlite3` from its prebuilt binary on Windows.
-
 ### A-2. The service shell (code)
 
 - **What:** the Next.js app in `apps/local`, on `127.0.0.1`.

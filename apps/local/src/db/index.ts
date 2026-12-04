@@ -1,0 +1,5 @@
+export { openDatabase, defaultDatabasePath, defaultBackupDir } from './open'
+export { migrate } from './migrate'
+export type { MigrateOptions, MigrateResult, AppliedMigration } from './migrate'
+export { toBlob, fromBlob, search, DEFAULT_DIMS } from './vectors'
+export type { SearchOptions, SearchResult } from './vectors'

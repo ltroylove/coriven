@@ -20,10 +20,35 @@ Local git hooks, versioned so every clone can use them.
 
 ## `apps/`
 
-The two deployable applications, each an npm workspace: the web app (`apps/web/`) and the desktop
-tray (`apps/tray/`). They share no code. The tray talks to the web app only over HTTP, and reads
-the same Supabase project for sign-in. The root `package.json` runs them with `npm run dev`,
-`npm run tray:dev` and `npm run tray:build`.
+The applications, each an npm workspace:
+
+- `apps/local/`: the local-first app being built (ADR-017). Today it holds only the store.
+- `apps/web/`: the old hosted web app, now the reference only.
+- `apps/tray/`: the desktop tray.
+
+They share no code. The tray talks to the web app only over HTTP, and reads the same Supabase
+project for sign-in. The root `package.json` runs the web app and the tray with `npm run dev`,
+`npm run tray:dev` and `npm run tray:build`. The root `typecheck` and `test` scripts and the root
+`vitest.config.ts` include `apps/local`.
+
+## `apps/local/`
+
+The local-first, single-user app (ADR-017), workspace name `@personal-assistant/local`, ESM. So far
+it is only the **store**: a SQLite database through `better-sqlite3`, with `sqlite-vec` pinned to
+exactly `0.1.9`. There is no Next.js app, guard, tool or route yet (`Docs/open-work.md` A-2 to A-4).
+Its scripts are `typecheck` (`tsc --noEmit`) and `test` (`vitest run`, `node` environment).
+
+| Path | What it holds |
+|---|---|
+| `src/db/open.ts` | `openDatabase(path)`: opens the file (or `:memory:`) with WAL, `foreign_keys`, `busy_timeout`, a 64 MiB `cache_size` and `mmap_size`, and loads sqlite-vec through `vectors.ts`'s `loadVectorExtension(db)`. `defaultDatabasePath()` is `%APPDATA%\coriven\coriven.db` on Windows (`~/.config/coriven/coriven.db` elsewhere), and `defaultBackupDir()` is the `backups` folder beside it. Neither reads the disk. |
+| `src/db/migrate.ts` | `migrate(db, { dir, backupDir })`, async: applies the numbered `NNNN_*.sql` files in `dir` in order, each in its own transaction, and records each in `schema_migrations` (version, name, applied_at). A file already recorded never runs again. Before the first pending migration, a file-backed database with tables is copied with `db.backup()` to `backupDir/coriven-<UTC timestamp>-before-<version>.db`. A failing migration rolls back and throws an error naming its file. |
+| `src/db/vectors.ts` | The only code that calls sqlite-vec (ADR-017). `loadVectorExtension(db)` loads the extension into a connection. `toBlob(v, dims = 1536)` rejects a wrong length, a non-finite value or a zero norm, normalises to unit length and returns a float32 `Buffer`; `fromBlob` reads one back. `search(db, { table, column, query, k, where?, params?, engine? })` returns `{ id, distance }[]` by ascending cosine distance, with `vec_distance_cosine`, or ranked by `1 - dot` in JavaScript with `engine: 'js'`. Table and column names must be plain identifiers; `where` is SQL written in code, its values passed in `params`. |
+| `src/db/index.ts` | Re-exports `open`, `migrate` and `vectors`. |
+| `src/db/__tests__/` | Tests on throwaway databases only (`:memory:` or files under the OS temp folder): `open`, `migrate` (backup and restore, rollback, from migrations written to a temp folder), `schema` (the checks and the reminder cascade), `vectors` (the `toBlob` guards; sqlite-vec and JavaScript search agreeing). |
+| `migrations/0001_initial.sql` | The first schema, `STRICT` tables with no `user_id`: `tasks` (with `source`), `task_reminders` (cascading on its task, ADR-004), `constraints` (what `evaluateConstraint` reads: `rule`, `rationale`, `scope`, `locked`), `audit_log` (JSON `input`, `source`) and `agent_tokens` (only a hash, ADR-016). Ids are `TEXT`, times ISO-8601 UTC `TEXT`, booleans 0/1, and `apps/web`'s enums and `WRITE_SOURCES` become `CHECK`s. |
+
+- **Depends on:** `better-sqlite3`, `sqlite-vec`.
+- **Used by:** nothing yet; the service shell (A-2) is its first caller.
 
 ## `apps/tray/`
 
