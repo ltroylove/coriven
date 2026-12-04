@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { dirname, join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { withServerDbEnv } from './db-env'
 
 // The default paths must never be reached while CORIVEN_DB_PATH and CORIVEN_BACKUP_DIR are set.
 vi.mock('../../db/open', async importOriginal => {
@@ -18,25 +19,16 @@ vi.mock('../../db/open', async importOriginal => {
 })
 
 let dir: string
-const saved = { db: process.env.CORIVEN_DB_PATH, backup: process.env.CORIVEN_BACKUP_DIR }
 
-beforeEach(() => {
-  vi.resetModules()
+withServerDbEnv(() => {
   dir = mkdtempSync(join(tmpdir(), 'coriven-server-db-'))
-  process.env.CORIVEN_DB_PATH = join(dir, 'coriven.db')
-  process.env.CORIVEN_BACKUP_DIR = join(dir, 'backups')
+  return { db: join(dir, 'coriven.db'), backup: join(dir, 'backups') }
 })
 
 afterEach(async () => {
+  // Closed here as well: this hook runs before the helper's, and Windows cannot remove an open file.
   const { closeDb } = await import('../db')
   await closeDb()
-  for (const [key, value] of [
-    ['CORIVEN_DB_PATH', saved.db],
-    ['CORIVEN_BACKUP_DIR', saved.backup],
-  ] as const) {
-    if (value === undefined) delete process.env[key]
-    else process.env[key] = value
-  }
   rmSync(dir, { recursive: true, force: true })
 })
 
@@ -67,6 +59,16 @@ describe('AC5: the server database', () => {
     await getDb()
     expect(open.defaultDatabasePath).not.toHaveBeenCalled()
     expect(open.defaultBackupDir).not.toHaveBeenCalled()
+  })
+
+  it('AC5: creates the database folder when it does not exist yet, as on a first run', async () => {
+    const path = join(dir, 'not-yet', 'coriven', 'coriven.db')
+    expect(existsSync(dirname(path))).toBe(false)
+    process.env.CORIVEN_DB_PATH = path
+    const { getDb } = await import('../db')
+    const db = await getDb()
+    expect(db.name).toBe(path)
+    expect(db.prepare('SELECT version FROM schema_migrations').pluck().all()).toContain('0001')
   })
 
   it('AC5: CORIVEN_DB_PATH may be :memory:', async () => {

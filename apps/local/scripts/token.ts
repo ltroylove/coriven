@@ -10,33 +10,49 @@ import { createToken, listTokens, revokeToken } from '../src/server/tokens'
 
 const USAGE = 'Usage: token.ts create <name> | revoke <id or name> | list'
 
+type Db = Awaited<ReturnType<typeof getDb>>
+
+function create(db: Db, name: string): number {
+  console.log(createToken(db, name))
+  console.error(`Created token "${name}" in ${databasePath()}. It is shown only now.`)
+  return 0
+}
+
+function revoke(db: Db, idOrName: string): number {
+  const revoked = revokeToken(db, idOrName)
+  console.log(`Revoked ${revoked} token${revoked === 1 ? '' : 's'}.`)
+  return revoked === 0 ? 1 : 0
+}
+
+function list(db: Db): number {
+  const tokens = listTokens(db)
+  if (tokens.length === 0) console.log('No tokens.')
+  for (const t of tokens) {
+    const state = t.revokedAt ? `revoked ${t.revokedAt}` : 'active'
+    console.log(`${t.id}  ${t.name}  created ${t.createdAt}  last used ${t.lastUsedAt ?? 'never'}  ${state}`)
+  }
+  return 0
+}
+
+/** Each command, and whether it needs an argument. */
+const COMMANDS: Record<string, { run: (db: Db, arg: string) => number; needsArg: boolean }> = {
+  create: { run: create, needsArg: true },
+  revoke: { run: revoke, needsArg: true },
+  list: { run: db => list(db), needsArg: false },
+}
+
 async function main(argv: string[]): Promise<number> {
-  const [command, arg] = argv
-  const known = command === 'list' || command === 'create' || command === 'revoke'
-  if (!known || (command !== 'list' && !arg?.trim())) {
+  const [command, rawArg] = argv
+  const entry = Object.hasOwn(COMMANDS, command ?? '') ? COMMANDS[command] : undefined
+  const arg = rawArg?.trim() ?? ''
+  if (!entry || (entry.needsArg && !arg)) {
     console.error(USAGE)
     return 2
   }
 
   const db = await getDb()
   try {
-    if (command === 'create') {
-      const token = createToken(db, arg.trim())
-      console.log(token)
-      console.error(`Created token "${arg.trim()}" in ${databasePath()}. It is shown only now.`)
-    } else if (command === 'revoke') {
-      const revoked = revokeToken(db, arg.trim())
-      console.log(`Revoked ${revoked} token${revoked === 1 ? '' : 's'}.`)
-      if (revoked === 0) return 1
-    } else {
-      const tokens = listTokens(db)
-      if (tokens.length === 0) console.log('No tokens.')
-      for (const t of tokens) {
-        const state = t.revokedAt ? `revoked ${t.revokedAt}` : 'active'
-        console.log(`${t.id}  ${t.name}  created ${t.createdAt}  last used ${t.lastUsedAt ?? 'never'}  ${state}`)
-      }
-    }
-    return 0
+    return entry.run(db, arg)
   } finally {
     await closeDb()
   }

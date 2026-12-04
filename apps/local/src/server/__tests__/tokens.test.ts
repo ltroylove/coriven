@@ -1,31 +1,17 @@
 import { createHash } from 'node:crypto'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
-
-const saved = { db: process.env.CORIVEN_DB_PATH, backup: process.env.CORIVEN_BACKUP_DIR }
+import { IN_MEMORY, withServerDbEnv } from './db-env'
 
 let db: Database.Database
 let tokens: typeof import('../tokens')
 
+withServerDbEnv(() => IN_MEMORY)
+
 beforeEach(async () => {
-  vi.resetModules()
-  process.env.CORIVEN_DB_PATH = ':memory:'
-  process.env.CORIVEN_BACKUP_DIR = ':memory-backups-unused:'
   tokens = await import('../tokens')
   const { getDb } = await import('../db')
   db = await getDb()
-})
-
-afterEach(async () => {
-  const { closeDb } = await import('../db')
-  await closeDb()
-  for (const [key, value] of [
-    ['CORIVEN_DB_PATH', saved.db],
-    ['CORIVEN_BACKUP_DIR', saved.backup],
-  ] as const) {
-    if (value === undefined) delete process.env[key]
-    else process.env[key] = value
-  }
 })
 
 function bearer(value?: string): Request {

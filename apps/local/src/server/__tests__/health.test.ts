@@ -1,24 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
+import { IN_MEMORY, withServerDbEnv } from './db-env'
 
-const saved = { db: process.env.CORIVEN_DB_PATH, backup: process.env.CORIVEN_BACKUP_DIR }
-
-beforeEach(() => {
-  vi.resetModules()
-  process.env.CORIVEN_DB_PATH = ':memory:'
-  process.env.CORIVEN_BACKUP_DIR = ':memory-backups-unused:'
-})
-
-afterEach(async () => {
-  const { closeDb } = await import('../db')
-  await closeDb()
-  for (const [key, value] of [
-    ['CORIVEN_DB_PATH', saved.db],
-    ['CORIVEN_BACKUP_DIR', saved.backup],
-  ] as const) {
-    if (value === undefined) delete process.env[key]
-    else process.env[key] = value
-  }
-})
+withServerDbEnv(() => IN_MEMORY)
 
 describe('AC6: GET /api/health', () => {
   it('AC6: returns 200 with the SQLite and sqlite-vec versions, without a token', async () => {

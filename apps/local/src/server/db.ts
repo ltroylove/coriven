@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { defaultBackupDir, defaultDatabasePath, openDatabase } from '../db/open'
 import { migrate } from '../db/migrate'
@@ -36,7 +36,10 @@ export function migrationsDir(): string {
 }
 
 async function open(): Promise<Database.Database> {
-  const db = openDatabase(databasePath())
+  const path = databasePath()
+  // On a first run `%APPDATA%\coriven` does not exist yet, and SQLite does not create folders.
+  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
+  const db = openDatabase(path)
   try {
     await migrate(db, { dir: migrationsDir(), backupDir: backupDir() })
   } catch (err) {
@@ -62,10 +65,7 @@ export async function closeDb(): Promise<void> {
   const current = pending
   pending = null
   if (!current) return
-  try {
-    const db = await current
-    if (db.open) db.close()
-  } catch {
-    // It never opened; nothing to close.
-  }
+  // A failed open has already closed what it opened (see `open()`), so there is nothing to close.
+  const db = await current.catch(() => null)
+  if (db?.open) db.close()
 }
