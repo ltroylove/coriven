@@ -12,8 +12,8 @@
     "db:local:users": "node scripts/local/seed-test-users.mjs",
     "build": "npm run build --workspace=apps/web",
     "lint": "npm run lint --workspace=apps/web",
-    "typecheck": "npm run typecheck --workspace=apps/web && npm run typecheck --workspace=packages/types && npm run typecheck --workspace=apps/local",
-    "test": "npm run test --workspace=packages/types && npm run test --workspace=apps/web && npm run test --workspace=apps/local && node --test \"scripts/local/*.test.mjs\"",
+    "typecheck": "npm run typecheck --workspace=apps/web && npm run typecheck --workspace=packages/types && npm run typecheck --workspace=apps/local && npm run typecheck --workspace=packages/cli",
+    "test": "npm run test --workspace=packages/types && npm run test --workspace=apps/web && npm run test --workspace=apps/local && npm run test --workspace=packages/cli && node --test \"scripts/local/*.test.mjs\"",
     "tray:dev": "npm run dev --workspace=@personal-assistant/tray",
     "tray:build": "npm run build --workspace=@personal-assistant/tray"
   },

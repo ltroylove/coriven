@@ -92,8 +92,8 @@ Each item has a kind, which says who can do it:
 
 ## Where each item stands
 
-1. **In flight:** L-1 (#53) and L-2 (#54), the CLI and the MCP server. They target the fixed agent
-   contract and a configurable base URL, so they carry on unchanged.
+1. **In flight:** L-2 (#54), the MCP server, in `packages/cli`, beside the `coriven` command. It
+   targets the fixed agent contract and a configurable base URL, so it carries on unchanged.
 2. **The first slice (A-1 to A-4)** next, in order: "remind me", end to end, on the new app.
    Nothing else is built until it works on the operator's PC.
 3. **Memory (M-1 to M-3)** after the slice.
@@ -203,8 +203,6 @@ restores.
 - **Rests on:** plan, Phase 3; decision 004. After M-2.
 
 ## Phase 4: the CLI and Claude Code
-
-### L-1. `packages/cli`, the `coriven` command (code) — #53
 
 ### L-2. `coriven mcp` (code) — #54
 
