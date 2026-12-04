@@ -1,5 +1,8 @@
 # Conventions
 
+> **This map describes `apps/web`, the old hosted app, now the reference only.** Coriven is being
+> rebuilt local-first in `apps/local` (ADR-017, 2026-12-04); see `CLAUDE.md` and `Docs/open-work.md`.
+
 How the code is written here, and what a new change must look like to fit in. The project's own
 rules are in `CLAUDE.md` at the root; this page describes what the code does, and repeats a rule
 only where it shapes the code.

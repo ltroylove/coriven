@@ -1,5 +1,8 @@
 # Overview
 
+> **This map describes `apps/web`, the old hosted app, now the reference only.** Coriven is being
+> rebuilt local-first in `apps/local` (ADR-017, 2026-12-04); see `CLAUDE.md` and `Docs/open-work.md`.
+
 Coriven is an AI personal assistant: tasks, reminders, goals and projects, a persistent memory of
 the user, and a daily briefing, driven by Anthropic Claude with tool use. The user talks to it in
 a chat pane; Claude calls tools that read and write the user's records. A desktop tray app polls

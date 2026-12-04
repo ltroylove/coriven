@@ -1,460 +1,346 @@
 # Coriven: open work
 
-**Written:** 2026-12-02. **This is the only list of open work.** The backlog, the epic and wave
-plans, the master blueprint and the reports written before this date are in `Docs/archive/`, and
-whatever was still open in them is here. If something is not in this file, it is not outstanding.
-
-Each item was checked against the code at `origin/development` on 2026-12-02 unless it says
-otherwise. Nothing here was checked against the production database or Vercel.
+**Rewritten:** 2026-12-04, for the local-first rebuild (ADR-017). **This is the only list of open
+work.** The cloud-era list of 2026-12-02 is in git history. Its seam work (S-1 to S-9, PRs #42 to
+#52) was done. Its hosting work (E-1 to E-3) was cancelled when the hosted app was taken down.
 
 ## How this list is used
 
 Doctrine Developer works from GitHub issues, one issue per piece of work. This file is where an
-issue comes from: when an item is picked up, it becomes an issue that carries the item's id (for
-example `S-1`) in its body, and the item here gets the issue number. An item is deleted from this
-file when its pull request merges into `development`.
+issue comes from.
+- When an item is picked up, it becomes an issue that carries the item's id (for example `A-1`) in
+  its body, and the item here gets the issue number.
+- An item is deleted from this file when its pull request merges into `development`.
 
-Every item names what it rests on. "Plan" is the plan for picking Coriven back up,
-`initiatives/coriven/plan.md` in `ltroylove/doctrine-studio`; "decision 001" to "decision 006" are
-in that plan's `decisions/` folder. That repository is private, so each decision is stated under
-**Decisions in force** below, and nothing here needs it to be read.
+Every item names what it rests on. "Plan" is the plan for Coriven, `initiatives/coriven/plan.md` in
+`ltroylove/doctrine-studio`, and "decision 001" to "decision 008" are in that plan's `decisions/`
+folder. That repository is private, so each decision is stated under **Decisions in force** below,
+and nothing here needs it to be read.
 
 Each item has a kind, which says who can do it:
 
 | Kind | Meaning |
 |---|---|
 | **code** | A change to `apps/`, `packages/` or the root config, with a test. Developer can do it. |
-| **migration** | Needs a file in `supabase/migrations/`. Developer writes it and proves it on the local stack; only the operator applies it to production. |
-| **operator** | Done by the operator: production Supabase, Vercel, the tray's local config, the operator's own machine. No automated run holds the credentials. |
-| **decision** | The operator decides first. Nothing is built until then. |
+| **operator** | Done by the operator on their own machine: keys, the tray's local config, Claude Code's user-level setup. No automated run holds the credentials. |
 | **verify** | Already built. Check that it works; the result is recorded on the issue, and a fix is filed only if it fails. |
-
-Paths no automated run changes without the operator: `supabase/migrations/**` (written, never
-applied to production), every `.env*` file except the committed template `.env.example` (never
-read or committed), and `apps/tray/dist/config.js` (never committed).
 
 ## Decisions in force
 
-These constrain the work below.
+- **Decision 007, ADR-017: local-first and single-user.**
+  - One service on the owner's PC, bound to `127.0.0.1`.
+  - A browser UI, the tray as the notifier, and Claude Code as the main client.
+  - No `user_id`, no row-level security and no sign-in.
+  - Nothing is hosted.
+- **Decision 008, ADR-017: SQLite through `better-sqlite3`, with `sqlite-vec` 0.1.9** pinned to that
+  exact version.
+  - Embeddings are float32 BLOBs, searched by brute-force cosine distance.
+  - One vectors module normalises each vector and rejects non-finite values and wrong lengths
+    (sqlite-vec #324 and #325). It is the only caller of sqlite-vec, and it has a tested JavaScript
+    fallback.
+  - `node:sqlite` is not used on Node 22.15.1.
+- **The plan's technical choices** (ADR-017):
+  - a new `apps/local` workspace, with `apps/web` kept as the reference;
+  - Next.js on `127.0.0.1`, and a separate scheduler process, sharing the database in WAL mode;
+  - plain `better-sqlite3` behind one typed module per group of tables;
+  - migrations at startup, with a backup before each;
+  - files in `%APPDATA%\coriven\`.
+- **Guarding localhost:**
+  - a `Host` check against DNS rebinding;
+  - a same-`Origin` check, with no CORS;
+  - `Authorization: Bearer cvn_…` from the CLI, the MCP server and the tray.
 
-- **Claude Code becomes a second client of Coriven's tools.** The 26 tools defined in
-  `apps/web/src/lib/chat/tools/registry.ts` and run by `executeToolHandler` in `handlers.ts` stay
-  as they are; nothing about tasks, reminders or memory is rewritten.
-- **Decision 001: the terminal client uses a revocable personal access token**, not the tray's
-  hourly Supabase session and never the service-role key. Only a hash is stored, with a name, a
-  last-used time and a revoked flag. It needs an ADR in this repository that amends ADR-015.
-- **Decision 002: one `coriven` package is both the CLI and the MCP server.** The MCP tool list is
-  built from the same registry the app uses, never a copy, so the registry moves to a shared
-  package.
-- **Decision 003: records are written directly; facts are told.** Tasks, reminders, goals,
-  projects and constraints go through their own tools. Anything about the user, their people or
-  their preferences goes through a `tell` route that runs `runSentinel`, so Coriven's own
-  extractor decides what to keep.
-- **Decision 004: Claude Code reads a capped summary at session start and searches on demand.**
-  The summary is built from the existing context package plus today's tasks and reminders.
-- **Decision 005: no Upstash Redis.** The context package lives in `sentinel_context` only.
-- **Decision 006: memory embeddings come from Gemini, not OpenAI.**
-  - The model is `gemini-embedding-2` at 1536 dimensions, so `memories.embedding` keeps its
-    `vector(1536)` type.
-  - A stored memory is embedded as `title: none | text: {content}`, and a search query as
-    `task: search result | query: {content}`. These are Google's documented retrieval prefixes;
-    this model takes no `taskType`.
-  - `GEMINI_API_KEY` replaces `OPENAI_API_KEY`.
-  - Every stored memory is re-embedded once, because vectors from two models can't be compared.
-- **The gate is shared before a second client exists** (plan, "The order, and why"). The
-  constraint check and audit move into one `runTool` function before any agent route calls a
-  tool, so no write skips the check.
-- **The in-app chat is docked on the right** (operator, 2026-12-02; plan, Phase 5). Epic 9's
-  left-anchored chat, which widens to the full width when the panel closes, is reversed (U-1).
-- **Out of scope:** reminders on the phone (push, SMS, email); setting up email and calendar
-  through Nango again (the code stays); productization (Epic 8: billing, tiers, the entity cap).
-- **The repository is public.** Issues, pull requests, fixtures, test accounts and documents hold
-  no facts about anyone's life. Test data is made up.
-- **Tests make no live AI calls.**
+  The browser page has no sign-in.
+- **The agent API contract is fixed.** `POST /api/agent/tools/:name` → `{content, is_error}`.
+  `POST /api/agent/tell` `{text}` → `{entities, facts, failed}`. `GET /api/agent/context` → text, or
+  JSON with `?format=json`. `apps/local` keeps these shapes exactly, so `packages/cli` works against
+  it.
+- **Decision 001 (ADR-016): a revocable personal access token** for every client other than the
+  browser page. Only a hash is stored, with a name, a last-used time and a revoked flag.
+- **Decision 002: one `coriven` package is both the CLI and the MCP server.** Its tool list comes
+  from the shared registry in `packages/types`, never a copy.
+- **Decision 003: records are written directly; facts are told.**
+  - Tasks, reminders, goals and constraints go through their own tools.
+  - Facts about the owner go through `tell`, which runs the Sentinel.
+- **Decision 004: Claude Code reads a capped summary at session start, and searches on demand.**
+- **Decision 006: embeddings come from Gemini** (`gemini-embedding-2`, 1536 dimensions).
+  - Stored text is embedded as `title: none | text: {content}`, and a query as
+    `task: search result | query: {content}`.
+  - Every vector is normalised before use (decision 008).
+- **Ports:**
+  - 3200 is `dev:local` on a throwaway database (Tester);
+  - 3201 is `next dev`;
+  - 3202 is the daily instance;
+  - 3203 is a Playwright `webServer`.
+
+  Port 3000 is no app's.
+- **The in-app chat is docked on the right** (operator, 2026-12-02).
+- **Out of scope until use shows a need:**
+  - phone delivery;
+  - email and calendar (Nango);
+  - briefings, patterns, the weekly review, meeting prep and follow-up detection;
+  - Stripe and the entity cap.
+- **The repository is public.** Test data is made up.
+- **Tests make no live AI calls**, and never touch `%APPDATA%\coriven\`.
 
 ## Waiting on the operator
 
-| Id | Decision | Why it is open |
+| Id | What | Why |
 |---|---|---|
-| ~~Q-1~~ | **Settled (operator, 2026-12-02): reuse the linked project.** | It was paused, not deleted, and the operator restored it. Its data is kept, and all 30 migrations are applied. |
-| ~~Q-2~~ | **Settled (operator, 2026-12-02): keep the icon rail, with the chat docked on the right.** | The rail (Wave 9.1.1, `apps/web/src/components/layout/rail.tsx`) stays on the far left, the workspace sits in the middle, and the chat sits on the right. See U-1. |
-
-Nothing is waiting on the operator now.
+| O-1 | Pause, then delete, the Supabase project | The hosted Vercel project was removed on 2026-12-04. The Supabase project is paused next, and deleted once A-3 works. |
+| O-2 | Rotate the Anthropic and Gemini keys | They were stored on the removed host. The new ones go in `%APPDATA%\coriven\config.json`. |
+| O-3 | Whether a backup copy leaves the PC, and where | An off-machine copy is a hosted copy (decision 007). Needed before B-3. |
 
 ## Where each item stands
 
-Nothing has been filed as an issue yet. The order follows the plan:
+1. **In flight:** L-1 (#53) and L-2 (#54), the CLI and the MCP server. They target the fixed agent
+   contract and a configurable base URL, so they carry on unchanged.
+2. **The first slice (A-1 to A-4)** next, in order: "remind me", end to end, on the new app.
+   Nothing else is built until it works on the operator's PC.
+3. **Memory (M-1 to M-3)** after the slice.
+4. **The Claude Code setup (L-3 to L-5)**: the operator's, after A-3. The memory split (L-4) waits
+   for M-2.
+5. **Running daily and the UI (B-1 to B-3, U-1 to U-5)**: coarse until the slice has been used.
+6. **Retiring the old app (R-1) and Tester (T-1, T-2)** last.
 
-1. **Phase 1 finishes first.** The branches are in sync and the local stack builds from the
-   migrations (PR #27). After this consolidation merges, the operator creates the project in
-   Doctrine Developer (O-1).
-2. **The seam (S-1 to S-9)** comes before the CLI, because the gate has to be shared before a
-   second client exists. S-1 first.
-3. **Environments (E-1 to E-3)** can run alongside the seam.
-4. **The CLI (L-1, L-2)** after S-4 to S-7; then the operator's setup (L-3 to L-5).
-5. **The backlog (BL-001, BL-003 to BL-005)** after the seam. They are small and can be undone.
-6. **The interface (U-1 to U-6)** last: it can be undone, and nothing else depends on it.
-7. **Tester (T-1, T-2)**: `npm run dev:local` gives it a local app to test.
+## Phase 2: the first slice, "remind me" end to end
 
-## Phase 1: the repository is ready for Developer
+Goal: "remind me Friday at 3pm to water the plants", said through the CLI or Claude Code, creates a
+task and its reminder in `apps/local`, shows on a page with its source, and fires in the tray. A
+locked constraint blocks it. The data is one file outside the repository, and a backup of it
+restores.
 
-### O-1. Create the project in Doctrine Developer (operator)
+### A-1. The store (code)
 
-- **What:** create the project in Doctrine Developer and let it make the codebase map into
-  `Docs/codebase/`.
-- **Why:** Developer builds Phases 2, 4, 5 and 6 from issues, and needs the project and its map
-  first.
-- **Rests on:** plan, Phase 1 step 5.
-- **Done when:** Developer's conformance check passes at `origin/development`, and the map's pull
-  request is merged.
+- **What:** `apps/local` as a new workspace, with a `db` module.
+  - `better-sqlite3` 13.x opens the database in WAL mode, with `cache_size` and `mmap_size` set.
+  - The path comes from config: `%APPDATA%\coriven\coriven.db` by default. Tests pass an in-memory
+    database or a file under the OS temp folder.
+  - **The migration runner:**
+    - applies numbered `.sql` files from `apps/local/migrations/` in order;
+    - records them in a migrations table;
+    - before each pending migration, copies the database with `db.backup()` to a timestamped file in
+      the backups folder.
+  - **The first migration** creates tables for:
+    - tasks (with `source`);
+    - reminders (a separate table, as ADR-004);
+    - constraints;
+    - the audit log (with `source`);
+    - tokens (hash, name, last used, revoked).
+  - Use `TEXT` ids (`crypto.randomUUID()`), ISO-8601 UTC `TEXT` times, and `CHECK` constraints where
+    `apps/web` used enums. There is no `user_id`.
+  - **The vectors module** (decision 008):
+    - `toBlob(vector)` normalises to unit length, rejects any non-finite value or wrong length, and
+      returns a float32 BLOB;
+    - `search(db, table, query, {k, where})` uses `vec_distance_cosine`, with a JavaScript
+      dot-product fallback behind one switch;
+    - `sqlite-vec` is pinned to exactly `0.1.9`.
+- **Why:** everything else stands on it. It is also where the riskiest parts live: the native addon on
+  Windows, the backups, and the sqlite-vec guards.
+- **Rests on:** plan, Phase 2 item 1; decisions 007 and 008.
+- **Done when:**
+  - tests on throwaway databases show:
+    - migrations apply once, and in order;
+    - a backup file is written before a migration, and restoring it gives back the data;
+    - the vectors module rejects NaN, Infinity, an all-zero vector and a wrong length;
+    - sqlite-vec and the fallback return the same top-k.
+  - `npm ci` from clean installs `better-sqlite3` from its prebuilt binary on Windows.
 
-## Phase 2: the seam
+### A-2. The service shell (code)
 
-Goal: a second client can call Coriven's tools safely.
+- **What:** the Next.js app in `apps/local`, on `127.0.0.1`.
+  - **The guards, in middleware:**
+    - refuse any `Host` other than `127.0.0.1:<port>` or `localhost:<port>`;
+    - refuse a request carrying an `Origin` that is not the service's own;
+    - send no CORS headers;
+    - the agent and tray routes require a valid, unrevoked `cvn_` token;
+    - the page and its own same-origin requests need none.
+  - **`runTool({ name, input, source })`**, borrowed from `apps/web`, without the user: it loads the
+    constraints, blocks a locked match (ADR-007), runs the handler, and writes the audit row with its
+    `source`.
+  - **The task and reminder tools** from the shared registry (`create_task` with reminders, and the
+    reminder tools), on SQLite.
+  - **The three agent routes, keeping the fixed contract:**
+    - `tools/:name` runs `runTool` with `source: 'claude-code'`;
+    - `tell` returns `{entities: [], facts: [], failed: []}` until M-2;
+    - `context` holds today's tasks and reminders only, until M-3.
+  - **Token commands** for the operator: `npm run token:create -- <name>` prints a token once, and
+    `token:revoke`.
+  - **A minimal page** at `/`: today's tasks and due reminders, each with its source.
+  - **Scripts:** `dev` on 3201, and `start` on 3202, both with `-H 127.0.0.1`.
+- **Why:** the CLI and Claude Code need the agent routes; the gate and the audit hold for every write.
+- **Rests on:** plan, Phase 2 item 2; decisions 001, 003 and 007; ADR-007; ADR-009.
+- **Done when:**
+  - tests show a wrong `Host`, a foreign `Origin`, a missing token and a revoked token each refused;
+  - a locked constraint blocks a tool call, and the audit row records `source`;
+  - the native addon loads under both `next dev --turbopack` and `next start`.
 
-### S-1. Pull the gate out of the chat engine (code)
+  After A-1.
 
-- **What:** today `apps/web/src/lib/chat/engine.ts` loads the constraints
-  (`loadConstraintsForUser`), runs `evaluateConstraint` and calls `executeToolHandler` inline
-  (around lines 430–447). Make one function, `runTool({ userId, name, input, source })`, that
-  loads the constraints, blocks a locked match and warns on an unlocked one, calls
-  `executeToolHandler`, and writes an audit row carrying `source`. The chat engine calls it with
-  `source: 'chat'`; the scheduled jobs call it with their own source.
-- **Why:** a second client must not be able to write without the constraint check (ADR-007) and
-  the audit (ADR-009).
-- **Rests on:** plan, Phase 2 step 1.
-- **Done when:** the existing engine tests pass unchanged, and a new test shows a locked constraint
-  blocking a call made outside the chat.
-
-### S-2. Record the source of every write (migration, code)
-
-- **What:** add a `source` column to `audit_log`, and to `tasks`, which U-4 shows. Values include
-  `chat`, `claude-code` and each scheduled job. Other tables get it when the UI shows their source.
-- **Why:** the operator should be able to tell what Claude Code added from what the chat or a job
-  added.
-- **Rests on:** plan, Phase 2 step 2.
-- **Done when:** the migration builds on the local stack, `runTool` writes the source, and the
-  regenerated types include it. After S-1.
-
-### S-3. Personal access tokens (migration, code)
-
-- **What:** a token table storing only hashes, with a name, a last-used time and a revoked flag,
-  under row-level security on `user_id`. A Settings panel to create a token (shown once) and to
-  revoke one. A new ADR in `Docs/architecture/decisions/` amending ADR-015 for the agent routes;
-  it takes the next free number, ADR-016 at the time of writing (Epic 9 planned an ADR-016 and
-  ADR-017 but never wrote them).
-- **Why:** the terminal client needs a credential that does not expire every hour and can be
-  revoked if it leaks.
-- **Rests on:** plan, Phase 2 step 3; decision 001.
-- **Done when:** a token can be created, used and revoked; a revoked token gets 401; no plaintext
-  token is stored; the ADR is merged.
-
-### S-4. The tool route (code)
-
-- **What:** `POST /api/agent/tools/:name`, authorised by a token, calling `runTool` with
-  `source: 'claude-code'`. `apps/web/src/middleware.ts` lets Bearer calls through only for the
-  routes in `TRAY_API_ROUTES`; the agent routes need the same treatment, so an unauthenticated
-  call gets 401, not a redirect to `/signin`.
-- **Why:** this is how the CLI and the MCP server call Coriven's tools.
-- **Rests on:** plan, Phase 2 step 4; decisions 001 and 002.
-- **Done when:** a test calls a tool with a valid token, a locked constraint blocks it, and a
-  missing or revoked token gets 401. After S-1 and S-3.
-
-### S-5. The tell route (code)
-
-- **What:** `POST /api/agent/tell`, authorised by a token, calling `runSentinel(userId, text,
-  'user')`. `runSentinel` in `apps/web/src/lib/memory/sentinel.ts` returns `void` and swallows
-  every error; change it to return what it saved (entities and facts).
-- **Why:** facts about the user go through Coriven's own extractor, and Claude Code needs to
-  report back what was kept.
-- **Rests on:** plan, Phase 2 step 4; decision 003.
-- **Done when:** the route returns what was saved, in a test with the extraction mocked. After
-  S-3.
-
-### S-6. The context route (code)
-
-- **What:** `GET /api/agent/context`, authorised by a token: a bounded summary of today's tasks and
-  reminders, active goals, key people and recent facts, built from `sentinel_context` plus a tasks
-  query.
-- **Why:** Claude Code starts each session knowing what is on the user's plate, without asking.
-- **Rests on:** plan, Phase 2 step 4; decision 004.
-- **Done when:** the response has a fixed size cap and a test holds it. After S-3.
-
-### S-7. The tool registry in a shared package (code)
-
-- **What:** move the registry into `packages/types` or a new package, so the app and the CLI import
-  the same definitions.
-- **Why:** the MCP server's schemas must never drift from the app's.
-- **Rests on:** plan, Phase 2 step 5; decision 002.
-- **Done when:** `apps/web` imports the registry from the package, and nothing else defines a
-  tool's schema.
-
-### S-8. Drop Upstash (code)
-
-- **What:** `getRedisClient()` in `sentinel.ts` already returns `null` when the variables are
-  unset. Remove that path, the `@upstash/redis` dependency in `apps/web/package.json`, the Upstash
-  variables in `.env.example`, and the README's Upstash mentions.
-- **Why:** one fewer service to set up and to fail, for a read that a single Postgres row serves.
-- **Rests on:** plan, Phase 2 step 6; decision 005.
-- **Done when:** reads come from `sentinel_context` only, and the sentinel tests pass.
-
-### S-9. Gemini embeddings, and re-embedding existing memories (code, then operator)
+### A-3. The scheduler and the tray (code)
 
 - **What:**
-  - Rewrite `apps/web/src/lib/memory/embedding.ts` on `@google/genai`:
-    - `new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })`;
-    - `ai.models.embedContent({ model: 'gemini-embedding-2', contents, config: { outputDimensionality: 1536 } })`;
-    - the read throws an `EmbeddingError` when the key is unset, as today.
-  - Keep two entry points, one per prefix:
-    - embedding a stored memory: `title: none | text: {content}`;
-    - embedding a search query: `task: search result | query: {content}`.
-
-    Every caller uses the right one, and none sends `taskType`.
-  - The model auto-normalizes truncated output, so no normalization step is needed.
-  - Remove the `openai` dependency and `OPENAI_API_KEY`, and add `GEMINI_API_KEY` to `.env.example`.
-  - Add `scripts/reembed-memories.ts`:
-    - pages through `memories` in batches;
-    - writes only `embedding`, by `id`;
-    - dry run by default; `--apply` to write;
-    - prints counts and failures.
-  - Re-check the similarity threshold that callers pass to `match_memories` against the new
-    vectors, and say in the change what it is and why.
-- **Why:** decision 006. One fewer AI provider. Vectors from OpenAI and Gemini are not comparable,
-  so the switch and the re-embed must land together. Memory search returns nonsense between them.
-- **Rests on:** plan, Phase 2 step 7; decision 006.
-- **Done when:**
-  - The embedding tests use a stand-in client (no live calls) and pin the model, the dimension and
-    both prefixes.
-  - `git grep -n "openai" -- apps packages` finds nothing.
-  - The re-embed script's dry run works on the local stack.
-- **Then the operator:** sets `GEMINI_API_KEY` on Vercel, runs the re-embed against production
-  (dry run first), and checks a few known memory searches before and after.
-
-## Phase 3: production and local environments
-
-Goal: Coriven runs somewhere real, and somewhere safe for tests. It can run alongside Phase 2.
-
-### E-1. Production Supabase (operator)
-
-- **What:** the linked project is reused (Q-1). Confirm it is usable: the operator signs in, and new
-  migrations are applied there only by the operator.
-- **Why:** the deployed app and the tray need a database.
-- **Rests on:** plan, Phase 3 step 1.
-- **Done when:** the operator can sign in against it and `supabase migration list` shows all
-  migrations applied.
-
-### E-2. Vercel (operator)
-
-- **What:** set the variables from `.env.example`, minus Upstash and Nango. That includes an
-  Anthropic key, `GEMINI_API_KEY` for memory embeddings (decision 006; no OpenAI key) and
-  `CRON_SECRET`. Then deploy.
-- **Why:** reminders and briefings depend on the crons in `vercel.json` running.
-- **Rests on:** plan, Phase 3 step 2.
-- **Done when:** the operator signs in on the deployed app, and the crons show runs in Vercel.
-
-### E-3. The tray (operator)
-
-- **What:** point `apps/tray/dist/config.js` (never committed) at the production project and sign
-  in.
+  - **A small Node process in `apps/local`** that opens the same database. Once a minute it finds
+    reminders that are due and not dismissed or snoozed.
+  - **A due-reminders route** for the tray, shaped like `apps/web`'s `GET /api/tasks/due`, behind the
+    token, plus the snooze and dismiss actions.
+  - **The tray** (`apps/tray`):
+    - polls that route with a token held in the OS secure store;
+    - drops its Supabase client and sign-in;
+    - narrows its Tauri CSP to `http://127.0.0.1:3202` (and 3201 for dev).
+  - `npm run start` (or a launcher script) starts the app and the scheduler together.
 - **Why:** the tray is how reminders arrive.
-- **Rests on:** plan, Phase 3 step 3.
-- **Done when:** a test reminder fires in the tray.
+- **Rests on:** plan, Phase 2 item 3; ADR-014.
+- **Done when:**
+  - a test drives the due-reminders logic with a fixed clock;
+  - on the operator's PC, a reminder created through `POST /api/agent/tools/create_task` fires in the
+    tray at its time.
+
+  After A-2.
+
+### A-4. `dev:local` for `apps/local` (code)
+
+- **What:** `npm run dev:local` runs `apps/local` on **3200** against a throwaway database file
+  under the OS temp folder.
+  - The database is created fresh and seeded with made-up tasks, reminders and a token.
+  - The Anthropic and Gemini keys are blanked, so there are no live AI calls.
+  - It never opens `%APPDATA%\coriven\`.
+  - It replaces the Supabase-based `dev:local` from #57, whose scripts move under `apps/web`'s
+    reference or are deleted.
+  - `.doctrine/manifest.json` `start` stays `npm run dev:local`.
+- **Why:** Developer and Tester need the app running where a mistake costs nothing.
+- **Rests on:** plan, Phase 2 item 4.
+- **Done when:** a test shows `dev:local` refuses a database path inside `%APPDATA%\coriven\`, and
+  the page on 3200 shows the seeded tasks. After A-2.
+
+## Phase 3: memory (coarse)
+
+### M-1. Facts, people and goals on SQLite (code)
+
+- **What:** the tables and tools for facts, people, goals and projects, borrowed from `apps/web`'s
+  memory schema and handlers and rewritten for SQLite.
+- **Rests on:** plan, Phase 3. After A-2.
+
+### M-2. The Sentinel and `tell` (code)
+
+- **What:**
+  - The Sentinel extraction, borrowed from `apps/web/src/lib/memory/sentinel.ts`, writes facts and
+    entities.
+  - Gemini embeddings go through the vectors module.
+  - `tell` returns what was saved.
+  - The Anthropic and Gemini clients read their keys from `%APPDATA%\coriven\config.json`, and are
+    mocked in every test.
+- **Rests on:** plan, Phase 3; decisions 003 and 006. After M-1.
+
+### M-3. `recall_memories` and the full context summary (code)
+
+- **What:**
+  - `recall_memories` searches through the vectors module.
+  - `context` adds active goals, key people and recent facts, under its size cap.
+- **Rests on:** plan, Phase 3; decision 004. After M-2.
 
 ## Phase 4: the CLI and Claude Code
 
-Goal: "remind me Friday at 3pm to water the plants", said in Claude Code, puts a task and its
-reminder in the web UI and the tray fires; Claude Code reads a summary at session start and
-searches memory on demand.
+### L-1. `packages/cli`, the `coriven` command (code) — #53
 
-### L-1. `packages/cli`, the `coriven` bin (code)
-
-- **What:** one HTTP client and the subcommands `today`, `task add`, `remind`, `tell`, `recall`,
-  `context`, `token set`.
-- **Why:** a terminal tool for the operator, and a way to check a call by hand.
-- **Rests on:** plan, Phase 4 step 1; decision 002.
-- **Done when:** each subcommand has a test against a stand-in server (never Coriven itself). After
-  S-4 to S-7.
-
-### L-2. `coriven mcp` (code)
-
-- **What:** serves the shared registry over stdio and forwards each call to
-  `/api/agent/tools/:name`.
-- **Why:** Claude Code gets exact tool schemas, with no drift from the app.
-- **Rests on:** plan, Phase 4 step 1; decision 002.
-- **Done when:** a test lists the tools from the registry and forwards one call to the stand-in
-  server. After L-1.
+### L-2. `coriven mcp` (code) — #54
 
 ### L-3. Claude Code setup on the operator's machine (operator)
 
-- **What:** outside every repository: the token stored outside any repo, `coriven mcp` in the
-  user-level MCP configuration, a `SessionStart` hook running `coriven context` (printing nothing
-  if Coriven cannot be reached), and a line in the user-level instructions saying when to use
-  Coriven.
-- **Why:** Coriven is to be available in every Claude Code session, in every project.
-- **Rests on:** plan, Phase 4 step 2; decisions 002 and 004.
+- **What:**
+  - install the CLI;
+  - `coriven token set`, with the base URL set to the daily instance (`http://127.0.0.1:3202`);
+  - `coriven mcp` in the user-level MCP configuration;
+  - a `SessionStart` hook running `coriven context --hook`;
+  - a user-level instruction line saying when to use Coriven.
 - **Done when:** a new Claude Code session in any project shows the summary and lists Coriven's
-  tools.
+  tools. After A-3.
 
 ### L-4. Split the memories (operator)
 
-- **What:** facts about the operator's life held in Claude Code's own memory folders are told to
-  Coriven and removed there; notes on how to work stay.
-- **Why:** one place holds facts about the user, and Coriven decides what to keep.
-- **Rests on:** plan, Phase 4 step 3; decision 003.
-- **Done when:** Claude Code's memory folders hold only how-to-work notes.
+- **What:** facts about the operator's life, held in Claude Code's memory folders, are told to Coriven
+  and removed there. Notes on how to work stay.
+- After M-2.
 
 ### L-5. The end-to-end check (operator)
 
-- **What:** "remind me…" said in Claude Code.
-- **Why:** it proves the brief's first two done-means together.
-- **Rests on:** plan, Phase 4 step 4.
-- **Done when:** the reminder shows in the UI with its source, fires in the tray, and a new
-  session's summary includes it.
+- **What:** "remind me…" said in Claude Code shows on the page with its source, fires in the tray,
+  and appears in a new session's summary.
 
-## Phase 5: the interface, re-scoped from Epic 9
+## Phase 5: running daily and the UI (coarse until the slice is used)
 
-Epic 9 planned five features. Feature 9.1 shipped in PR #23 (Waves 9.1.1 to 9.1.3): the icon rail,
-the chat anchored on the left, one server-persisted conversation (`conversations` table, migration
-`20260711173615`), `/chat` and `/today` redirecting to `/`, and approvals moved to an inline card
-plus `/activity`. Features 9.2 to 9.5 were never built. The plan keeps some of Epic 9, changes
-where the chat sits, and puts the rest off. Epic 9 was right about the friction; most talking now
-happens in Claude Code, so the fix is smaller.
+### B-1. The tray starts the service with Windows (code)
 
-### U-1. Dock the chat on the right (code)
+### B-2. Keys and settings from `%APPDATA%\coriven\config.json`, with a first-run setup (code)
 
-- **What:** today `apps/web/src/components/layout/workspace-panel.tsx` puts the chat on the left and
-  widens it to the full width when the panel closes. Change the layout, from left to right, to:
-  - the icon rail, kept as it is (Q-2);
-  - the workspace as the main area;
-  - the chat as a column docked on the right, which never moves or goes full width.
-- **Why:** the operator's decision of 2026-12-02. The web UI is now the place to look at things,
-  with the chat beside it, not the main way of talking to Coriven.
-- **Rests on:** plan, Phase 5 ("Change"); brief, done-means 6; Q-2.
-- **Done when:** every route renders as rail, then workspace, then chat, the conversation survives
-  navigation, and a component test holds the order (no test covers the shell today).
+### B-3. A scheduled backup, beside the per-migration one (code)
 
-### U-2. One conversation everywhere (verify)
+Where an off-machine copy goes waits on O-3.
 
-- **What:** built in Wave 9.1.2 (`apps/web/src/components/providers/conversation-provider.tsx`).
-  Check that the docked chat keeps the same conversation across every route and a reload, and that
-  the old local-storage keys are only read once, to migrate.
-- **Why:** Epic 9 found the dock and the Chat tab holding two different conversations.
-- **Rests on:** plan, Phase 5 ("Keep").
-- **Done when:** checked, with the result recorded on the issue; a fix is filed only if it fails.
+### U-1. The chat, docked on the right (code)
 
-### U-3. The overview board as the home screen (code)
+- **What:** the in-app chat in `apps/local`, borrowed from `apps/web`'s chat engine and components.
+- It has one server-persisted conversation, in a column docked on the right that never goes full width.
 
-- **What:** today's tasks, reminders, goals and pending approvals, each card a short working
-  summary with inline actions. Was Epic 9's Wave 9.2.3.
-- **Why:** opening the app should show the state of the day with no navigation.
-- **Rests on:** plan, Phase 5 ("Keep").
-- **Done when:** `/` renders the board beside the chat, each card has a test, and a card's inline
-  action changes the record.
+### U-2. The overview board as the home screen (code)
 
-### U-4. Show where each item came from (code)
+Today's tasks, reminders and goals, and pending approvals, with inline actions.
 
-- **What:** each task shows its source (for example "added from Claude Code"), and an activity view
-  lists recent writes from every source. `/activity` today shows only the approval queue's history.
-- **Why:** with two clients writing, the operator needs to see which one did what.
-- **Rests on:** plan, Phase 5 ("Add"); brief, done-means 4. After S-2.
-- **Done when:** a task written through the agent route shows its source in the UI, and the
-  activity view lists it.
+### U-3. An activity view of writes from every source (code)
 
-### U-5. Designed empty, loading and error states (code)
+### U-4. Designed empty, loading and error states (code)
 
-- **What:** on every surface and board card. Was part of Wave 9.2.2.
-- **Why:** a new or quiet account should see what to do, not a blank panel.
-- **Rests on:** plan, Phase 5 ("Keep").
-- **Done when:** each surface renders all three states, and a test covers each.
+### U-5. Design tokens (code)
 
-### U-6. Design tokens (code)
+CSS custom properties and a Tailwind theme; no raw palette values in components.
 
-- **What:** CSS custom properties and a Tailwind theme for colour, type, spacing, radius and motion,
-  with no raw palette values in components, and the ADR Epic 9 planned for it. Was Wave 9.2.1.
-- **Why:** one source of visual truth, which makes later visual work a change of tokens.
-- **Rests on:** plan, Phase 5 ("Keep").
-- **Done when:** the tokens are defined, the components use them, and a check finds no raw palette
-  values in components.
+**Later, unless use shows a need:**
+- a `⌘K` palette;
+- a WCAG audit as its own piece of work;
+- responsive breakpoints;
+- tool-card deep links.
 
-**Later, unless use shows a need.** Recorded so they are not rediscovered as new; not built now
-(plan, Phase 5, "Later").
+## Phase 6: retire the old app, and Tester
 
-| Item | Note |
-|---|---|
-| `⌘K` command palette and shortcut map | Epic 9's Feature 9.3. |
-| A WCAG 2.1 AA audit as its own piece of work | Epic 9's Wave 9.5.2. New work should still meet AA as it is built. |
-| Responsive breakpoints | Epic 9's Wave 9.5.1. |
-| Tool-card deep links and proactive output posted in chat | Epic 9's Feature 9.4. |
+### R-1. Delete the hosted app (code)
 
-## Phase 6: Tester for Coriven
+- **What:** delete:
+  - `apps/web`;
+  - `supabase/`;
+  - `vercel.json`;
+  - the Supabase, Stripe and Nango dependencies;
+  - the cloud-era `.env.example` entries;
+  - `Docs/setup/cloud-services-setup.md`;
+  - `Docs/implementation/runbooks/nango-setup.md`.
+
+  Move whatever `apps/local` still borrows into it first.
+- **Done when:** the repository holds no Supabase or Vercel code, and the checks pass. After U-1
+  and M-3.
 
 ### T-1. A Doctrine Tester project (operator)
 
-- **What:** a Tester project against `npm run dev:local`, with saved logins for the roles that
-  exist: a visitor and a signed-in user. Coriven has no admin role: no role or admin column exists
-  in `supabase/migrations/` (checked 2026-12-02).
-- **Why:** Tester tests Developer's pull requests against the local stack.
-- **Rests on:** plan, Phase 6. `npm run dev:local` and `npm run db:local:users` exist.
-- **Done when:** Tester runs against a pull request and reports.
+A Tester project against `npm run dev:local` (port 3200). There is no sign-in, so no saved logins.
 
 ### T-2. Tester's Sentinel step for Coriven (operator)
 
-- **What:** turn on Tester's Sentinel step for Coriven.
-- **Why:** it depends on Tester's Assess step, which had not landed on 2026-12-02.
-- **Rests on:** plan, Phase 6.
-- **Done when:** the step is on for Coriven and has run once on a pull request.
-
 ## The backlog
 
-These keep their old ids. After the seam.
+Kept from the old list and re-pointed at `apps/local`, after Phase 3:
 
-### BL-001. Check both context modes work (verify)
+- **BL-003, the assistant knows its own product.** A static "About Coriven" block in the chat system
+  prompt. (code)
+- **BL-004, times follow the configured timezone** (default `America/Chicago`). Reminders and every
+  displayed time use it, and a typed "5pm" is stored as the right UTC instant. (code)
+- **BL-005, general conversation without deflecting.** (code)
 
-- **What:** the toggle was built (commit `f3f2add`). `profiles.sentinel_mode` (migration
-  `20260708230000`) is `async` (the default: the context package is built in the background after a
-  reply) or `sync` (built before each reply). Check that both values produce a context package,
-  with the extraction mocked.
-- **Why:** the backlog asked for both modes so latency could be weighed against freshness; S-8
-  changes the read path they share.
-- **Rests on:** plan, "The backlog's other items".
-- **Done when:** checked, with the result recorded on the issue; a fix is filed only if it fails.
-
-### BL-003. The assistant knows its own product (code)
-
-- **What:** when asked "what can you do?" or "what is a constraint?", the assistant answers from
-  accurate product knowledge, not a guess. Start with a static "About Coriven" block in the chat
-  system prompt; move to a help tool or retrieval only if the token cost shows.
-- **Why:** an assistant that does not know its own app loses trust on everything else.
-- **Rests on:** plan, "The backlog's other items". A prompt change, cheap to undo.
-- **Done when:** a test holds the block in the system prompt, and the block matches the 26 tools
-  and the current navigation.
-
-### BL-004. Check times follow the profile's timezone (verify)
-
-- **What:** built (commit `9f831c4`): `profiles.timezone` (migration `20260702000001`, default
-  `America/Chicago`). Check that reminders, briefing times and every displayed time use the
-  profile's timezone, and that a time typed in chat ("5pm") is stored as the right UTC instant.
-- **Why:** the reminders depend on it.
-- **Rests on:** plan, "The backlog's other items".
-- **Done when:** checked, with the result recorded on the issue; a fix is filed only if it fails.
-
-### BL-005. General conversation without deflecting (code)
-
-- **What:** the assistant answers off-topic questions instead of replying that it only does tasks,
-  reminders and goals. Revise the system prompt's scoping; keep it grounded in what it knows
-  (BL-003).
-- **Why:** a canned deflection makes the assistant feel rigid.
-- **Rests on:** plan, "The backlog's other items". A prompt change, cheap to undo.
-- **Done when:** the prompt no longer instructs a scope refusal, and a test holds that.
-
-BL-002, the interface overhaul, became Epic 9 and is now Phase 5 above.
+BL-001 (the two Sentinel modes) is dropped with `profiles`. The local app picks one mode when M-2 is
+built.
 
 ## What stays live beside this file
 
 | Path | What it is |
 |---|---|
-| `Docs/architecture/_main/` | Vision, plan, requirements, architecture and UX documents from June and July 2026. History of intent, not a plan: where they disagree with this file, this file wins. |
-| `Docs/architecture/decisions/` | ADR-007 to ADR-015. ADR-001 to ADR-006 are inside `04-Architecture.md`. |
-| `Docs/implementation/runbooks/nango-setup.md` | Setting up Nango, for when email and calendar come back. |
-| `Docs/setup/cloud-services-setup.md` | Setting up the external services. Its Upstash section is out of date (decision 005). |
+| `Docs/architecture/decisions/` | ADRs. ADR-017 is the current architecture. |
+| `Docs/architecture/_main/` | Vision and architecture documents from June and July 2026. History of intent: where they disagree with ADR-017 or this file, those win. |
+| `Docs/codebase/` | The map Developer made of `apps/web` (2026-12-02). Accurate for the reference app, not for `apps/local`. |
 | `Docs/archive/` | Everything superseded; see its README. |

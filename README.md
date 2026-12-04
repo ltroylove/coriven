@@ -21,7 +21,17 @@ enough to exercise the system, not a product surface.
 Development paused in September 2026 once the design question had an answer, and **resumed on
 2026-12-02**. The direction now is access from the terminal: a `coriven` CLI and MCP server, so
 Claude Code can add tasks and reminders, tell Coriven facts and read its memory, through the same
-constraint check and approval queue as the in-app chat. The open work is in
+constraint check and approval queue as the in-app chat.
+
+On 2026-12-04 Coriven became **local-first and single-user**
+([ADR-017](Docs/architecture/decisions/ADR-017-local-first-single-user.md)):
+- one service on the owner's PC, reachable only from `127.0.0.1`;
+- data in a SQLite file outside the repository;
+- a browser UI and the tray;
+- nothing hosted.
+
+It is being rebuilt in `apps/local`. `apps/web`, the hosted Next.js and Supabase app described below,
+is kept as the reference until the rebuild replaces it. The open work is in
 [`Docs/open-work.md`](Docs/open-work.md).
 
 ---

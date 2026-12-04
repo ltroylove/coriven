@@ -1,5 +1,8 @@
 # Flows
 
+> **This map describes `apps/web`, the old hosted app, now the reference only.** Coriven is being
+> rebuilt local-first in `apps/local` (ADR-017, 2026-12-04); see `CLAUDE.md` and `Docs/open-work.md`.
+
 The entry points, and how a request, a command or an event moves through the code from each.
 
 ## Entry points
