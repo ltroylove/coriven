@@ -12,7 +12,7 @@ How to install, check and start the code. The commands a Doctrine Developer run 
 |---|---|---|
 | Install | `npm ci` | Installs every workspace from `package-lock.json`. |
 | Build | `npm run typecheck` | `tsc --noEmit` in `apps/web`, then in `packages/types`. |
-| Lint | `npm run lint` | `next lint` in `apps/web` (ESLint `next/core-web-vitals`, `next/typescript`). |
+| Lint | `npm run lint` | `next lint` in `apps/web`, then in `apps/local` (ESLint `next/core-web-vitals`, `next/typescript`). |
 | Test | `npm test` | `vitest run` in `packages/types`, then in `apps/web`, then `node --test "scripts/local/*.test.mjs"`. |
 | Test some files | `npx vitest run {files}` | From the root; the root `vitest.config.ts` names both workspaces as projects, so a path in either resolves. |
 | Release tests | none | `testRelease` is `null`. |
@@ -81,12 +81,32 @@ From the ports schedule, where Coriven is index 2:
 | Port | What serves there |
 |---|---|
 | 3200 | `npm run dev:local`: the test slot, against the local stack; where Doctrine Tester points. |
-| 3201 | `npm run dev`: `next dev --turbopack -p 3201` in `apps/web`. |
-| 3202 | `npm start` in `apps/web`: `next start -p 3202`, a local production build. |
+| 3201 | `npm run dev`: `next dev --turbopack -p 3201` in `apps/web`; also `npm run dev -w apps/local` (`-H 127.0.0.1`). |
+| 3202 | `npm start` in `apps/web`: `next start -p 3202`, a local production build; also `npm run start -w apps/local` (`-H 127.0.0.1`). |
 | 3203 | Reserved for a Playwright `webServer`; nothing uses it yet. |
 | 54420–54429 | The Supabase stack (`supabase/config.toml`). |
 
-Port 3000 is no app's.
+Port 3000 is no app's. Both apps are Coriven's (index 2), so `apps/web` and `apps/local` share 3201
+and 3202 and can't run at once.
+
+## Starting `apps/local`
+
+```bash
+npm run dev -w apps/local                        # next dev --turbopack -H 127.0.0.1 -p 3201
+npm run build -w apps/local                      # next build
+npm run start -w apps/local                      # next start -H 127.0.0.1 -p 3202
+npm run token:create -w apps/local -- <name>     # prints a new cvn_ token, once
+npm run token:revoke -w apps/local -- <id or name>
+npm run token:list -w apps/local                 # names and times, never a hash
+```
+
+The server and the token commands open the same database: `CORIVEN_DB_PATH` when set, otherwise
+`%APPDATA%\coriven\coriven.db`, the owner's real data. Backups before a migration go to
+`CORIVEN_BACKUP_DIR` when set, otherwise `%APPDATA%\coriven\backups`. To try the app without
+touching the owner's data, set both to a temp folder. `GET /api/health` (no token) answers
+`{ ok: true, sqlite, vec }` once the addon and sqlite-vec have loaded. Every request must carry
+`Host: 127.0.0.1:<port>` or `localhost:<port>`, and any `Origin` must be the service's own; other
+routes will also need `Authorization: Bearer cvn_…`.
 
 ## Running locally
 

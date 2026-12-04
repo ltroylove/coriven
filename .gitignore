@@ -8,6 +8,7 @@
 # Next.js
 apps/web/.next/
 apps/web/out/
+apps/local/.next/
 
 # Production build
 build/
