@@ -10,10 +10,10 @@ How to install, check and start the code. The commands a Doctrine Developer run 
 | Install | `npm ci` | Installs every workspace from `package-lock.json`. |
 | Build | `npm run typecheck` | `tsc --noEmit` in `apps/web`, then in `packages/types`. |
 | Lint | `npm run lint` | `next lint` in `apps/web` (ESLint `next/core-web-vitals`, `next/typescript`). |
-| Test | `npm test` | `vitest run` in `packages/types`, then in `apps/web`. |
+| Test | `npm test` | `vitest run` in `packages/types`, then in `apps/web`, then `node --test "scripts/local/*.test.mjs"`. |
 | Test some files | `npx vitest run {files}` | From the root; the root `vitest.config.ts` names both workspaces as projects, so a path in either resolves. |
 | Release tests | none | `testRelease` is `null`. |
-| Start | none | `start` is `null`; `Docs/open-work.md` E-4 sets it to `npm run dev:local` once that script exists. |
+| Start | `npm run dev:local` | `scripts/local/dev-local.mjs`: the web app on 3200 against the local stack (see "Running locally"). |
 
 `npm run build` (`next build`) is deliberately not the build check: it needs live environment
 variables (`CLAUDE.md`).
@@ -71,16 +71,47 @@ environment (here from `.env.local`; the script itself reads no `.env` file), pa
 `memories` by `id`, skips tombstones, writes only `embedding`, and prints the counts and the ids
 that failed. Against production, the operator runs it with production's values.
 
+## Ports
+
+From the ports schedule, where Coriven is index 2:
+
+| Port | What serves there |
+|---|---|
+| 3200 | `npm run dev:local`: the test slot, against the local stack; where Doctrine Tester points. |
+| 3201 | `npm run dev`: `next dev --turbopack -p 3201` in `apps/web`. |
+| 3202 | `npm start` in `apps/web`: `next start -p 3202`, a local production build. |
+| 3203 | Reserved for a Playwright `webServer`; nothing uses it yet. |
+| 54420–54429 | The Supabase stack (`supabase/config.toml`). |
+
+Port 3000 is no app's.
+
+## Running locally
+
+```bash
+npx supabase start       # the local stack
+npm run db:local:users   # seeds the made-up test account; safe to run again
+npm run dev:local        # the web app on http://127.0.0.1:3200 against the stack
+```
+
+Sign in as `alex.tester@example.test` with the local-only password in
+`scripts/local/test-users.mjs`.
+
+`dev:local` reads the stack's URL and keys from `npx supabase status -o env` and refuses to start
+unless the URL's host is `127.0.0.1` or `localhost`. It sets every live or paid credential in
+`BLANKED_VARS` (`scripts/local/local-env.mjs`: the Anthropic, Gemini, Nango and Stripe keys,
+`VAPID_PRIVATE_KEY`, `CRON_SECRET` and the database passwords) to the empty string, so
+`.env.local` cannot fill them in, and sets `NEXT_PUBLIC_APP_URL` to `http://127.0.0.1:3200`. No
+live AI call is possible this way: chat and embeddings fail locally. `db:local:users` makes the
+same local-only check and creates the account through the stack's auth admin API.
+
 ## Starting the web app
 
 ```bash
-npm run dev     # next dev --turbopack in apps/web
+npm run dev     # next dev --turbopack -p 3201 in apps/web
 ```
 
-It serves on Next's default port, 3000, today; the ports schedule gives Coriven 3200–3203, and
-`Docs/open-work.md` E-4 moves `npm run dev` to 3201 and adds `npm run dev:local` on 3200 against
-the local stack. Until then, pointing the dev server at the local stack means setting the Supabase
-variables to the local stack's values by hand [UNVERIFIED: no script does it].
+It uses whatever environment `.env.local` gives it, live keys included; `npm run dev:local` is the
+safe way to run against the local stack.
 
 `npm run build` and `npm start` (in `apps/web`) are the production build; Vercel runs them with
 `npm install` on Node 22 (`vercel.json`). The crons in `vercel.json` run only on Vercel; locally a
