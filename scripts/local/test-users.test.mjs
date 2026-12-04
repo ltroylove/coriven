@@ -1,6 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TEST_USERS, usersToCreate } from './test-users.mjs';
+import { TEST_USERS, parseAdminResponse, usersToCreate } from './test-users.mjs';
+
+test('parseAdminResponse returns the JSON body of a successful response', () => {
+  assert.deepEqual(parseAdminResponse('GET users', 200, true, '{"users":[]}'), { users: [] });
+});
+
+test('parseAdminResponse throws on a successful response whose body is not JSON', () => {
+  assert.throws(
+    () => parseAdminResponse('GET users', 200, true, '<html>gateway</html>'),
+    /GET users: 200 returned a body that is not JSON/,
+  );
+});
+
+test('parseAdminResponse throws with the API message on a failed response', () => {
+  assert.throws(
+    () => parseAdminResponse('POST users', 422, false, '{"msg":"already registered"}'),
+    { message: 'POST users: 422 already registered' },
+  );
+});
+
+test('parseAdminResponse throws with the raw body on a failed response that is not JSON', () => {
+  assert.throws(
+    () => parseAdminResponse('GET users', 502, false, 'Bad Gateway'),
+    { message: 'GET users: 502 Bad Gateway' },
+  );
+});
 
 test('AC5: every test account has an @example.test email', () => {
   assert.ok(TEST_USERS.length > 0);

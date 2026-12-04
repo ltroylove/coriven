@@ -2,7 +2,7 @@
 // its auth admin API. Idempotent: an account that already exists is skipped. Refuses a non-local URL.
 import { assertLocalUrl } from './local-env.mjs';
 import { readLocalStatus } from './dev-local.mjs';
-import { TEST_USERS, usersToCreate } from './test-users.mjs';
+import { TEST_USERS, parseAdminResponse, usersToCreate } from './test-users.mjs';
 
 async function admin(url, serviceRoleKey, path, init = {}) {
   const response = await fetch(`${url}/auth/v1/admin/${path}`, {
@@ -14,11 +14,8 @@ async function admin(url, serviceRoleKey, path, init = {}) {
       ...init.headers,
     },
   });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(`${init.method ?? 'GET'} ${path}: ${response.status} ${body.msg ?? body.message ?? ''}`.trim());
-  }
-  return body;
+  const text = await response.text();
+  return parseAdminResponse(`${init.method ?? 'GET'} ${path}`, response.status, response.ok, text);
 }
 
 async function existingEmails(url, serviceRoleKey) {
