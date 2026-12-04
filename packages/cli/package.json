@@ -1,0 +1,27 @@
+{
+  "name": "@personal-assistant/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The coriven command: Coriven's agent routes from any terminal",
+  "bin": {
+    "coriven": "dist/coriven.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=cjs --define:__CORIVEN_BIN__=true --banner:js=\"#!/usr/bin/env node\" --outfile=dist/coriven.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@personal-assistant/types": "*",
+    "@types/node": "^26.0.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.8.2",
+    "vitest": "^4.1.9"
+  }
+}

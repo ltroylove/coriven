@@ -139,8 +139,30 @@ panel and timezone contexts.
 
 ## `packages/`
 
-Shared workspace packages. Today it holds one, `packages/types/`, which also holds the chat's
-tool definitions. `Docs/open-work.md` plans a `packages/cli` (L-1); it does not exist yet.
+Workspace packages: `packages/types/`, the shared types and the chat's tool definitions, and
+`packages/cli/`, the `coriven` command. The root `typecheck` and `test` scripts and the root
+`vitest.config.ts` include both.
+
+## `packages/cli/`
+
+`@personal-assistant/cli`: the `coriven` command, which reaches the agent routes
+(`/api/agent/tools/:name`, `/api/agent/tell`, `/api/agent/context`) from any terminal (decisions
+001 and 002). Its `build` script bundles `src/index.ts` with esbuild into one CommonJS file,
+`dist/coriven.js` (ignored by git), with a `#!/usr/bin/env node` banner; `bin` points at it.
+`@personal-assistant/types` is bundled in, so the bin runs with plain `node` outside the monorepo.
+Its other scripts are `typecheck` (`tsc --noEmit`) and `test` (`vitest run`, `node` environment).
+
+| Path | What it holds |
+|---|---|
+| `src/index.ts` | `main(argv, io)`: dispatches the subcommands and returns an exit code; `io` carries stdin, stdout, stderr and env, so tests run it in-process. `--help` lists every subcommand; `mcp` is a placeholder for L-2 that exits 1. The bundle, built with `__CORIVEN_BIN__` defined, calls `main` with the real process. |
+| `src/commands.ts` | The subcommands (`context`, `context --hook`, `today`, `task add`, `remind`, `tell`, `recall`, `token set`), parsed with `node:util` `parseArgs`. `--priority` and `--repeat` are checked against `create_task`'s lists in `TOOL_DEFINITIONS` before any request. `context --hook` turns every failure into one stderr line and exit 0, with `HOOK_TIMEOUT_MS` (5000) unless `io.hookTimeoutMs` is set. |
+| `src/client.ts` | `createClient({ baseUrl, token, timeoutMs })`: one function per route shape, `Authorization: Bearer` on each request, and typed errors (`UnauthorizedError`, `UnknownToolError`, `HttpStatusError`, `NetworkError`, `TimeoutError`) whose messages name the base URL and never the token. |
+| `src/config.ts` | `configPath(env, platform)`: `<APPDATA>\coriven\config.json` on Windows, `<XDG_CONFIG_HOME>/coriven/config.json` or `<HOME>/.config/coriven/config.json` elsewhere, from the `env` passed in. `resolveSettings` lets `CORIVEN_TOKEN` and `CORIVEN_URL` win over the file; the default URL is `http://localhost:3201`. `writeTokenConfig` changes only `token` and `url`, keeps every other key, and writes with mode `0o600`. |
+| `src/time.ts` | `withOffset`: an ISO 8601 time with no offset gets the machine's local offset; one with an offset or `Z` passes through; anything else is a `TimeError`. |
+| `src/__tests__/` | `stand-in.ts` (a `node:http` server on port 0 that records requests, and a temporary config folder) and the tests: `commands`, `hook`, `config` and `bundle` (builds, then runs `node coriven.js --help` from a folder under the OS temp folder). |
+
+- **Depends on:** `packages/types/` (bundled); `esbuild` to build.
+- **Used by:** Claude Code and the operator, from a terminal. L-2 adds `coriven mcp` here.
 
 ## `packages/types/`
 
@@ -158,7 +180,7 @@ the web app consumes the source (`transpilePackages` in `next.config.ts`, an ali
   `apps/web/src/lib/chat/tools/registry.ts` adapts the definitions to `Anthropic.Tool`.
 - `src/__tests__/`: `task.test.ts` and `tool-definitions.test.ts`.
 - **Depends on:** nothing.
-- **Used by:** `apps/web/`. The tray does not use it.
+- **Used by:** `apps/web/` and `packages/cli/`. The tray does not use it.
 
 ## `scripts/`
 
