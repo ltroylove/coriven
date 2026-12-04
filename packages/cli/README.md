@@ -55,7 +55,7 @@ Run `coriven --help` for the list.
 | `coriven tell "<text>"` | Tells Coriven something to remember, and prints what was saved: entities, facts, and what failed. With no argument it reads the text from stdin. |
 | `coriven recall "<query>" [--limit n]` | Searches what Coriven remembers (`recall_memories`). |
 | `coriven token set [--url <base>]` | Stores the token, as above. |
-| `coriven mcp` | The MCP server. Not yet available. |
+| `coriven mcp` | Runs Coriven's MCP server over stdio, for Claude Code. See below. |
 
 **Times.** `--due` and `--at` take ISO 8601. A time with no offset, such as `2026-12-05T15:00`, is
 read as this machine's local time and sent with its offset (`2026-12-05T15:00:00-06:00`), so the
@@ -71,6 +71,44 @@ refused before a request is sent.
 
 No message ever holds the token.
 
+## The MCP server: `coriven mcp`
+
+`coriven mcp` runs an MCP server over stdio, built on `@modelcontextprotocol/sdk` and bundled
+into `dist/coriven.js`. Claude Code starts it from its MCP configuration; it runs until its
+stdin closes.
+
+**Its tools:**
+
+- every tool named in the shared registry's `ALL_TOOL_NAMES` (`@personal-assistant/types`), with
+  the registry's own name, description and input schema. A tool added to the registry is listed
+  on the next build. A call is sent as `POST /api/agent/tools/<name>` with the arguments as the
+  body, and the route's `content` comes back as text, marked as an error when `is_error` is true;
+- `coriven_tell` `{ text }`: tells Coriven facts about the user's life, people and plans
+  (`POST /api/agent/tell`), and lists what was saved;
+- `coriven_context`: the same summary the session started with (`GET /api/agent/context`), to
+  fetch again when it may be stale.
+
+It uses the same token and base URL as the other commands, read on every call. A 401, an
+unreachable server, a timeout or any other status becomes an MCP error result, with the same
+messages as above, and the server goes on answering. Stdout carries only MCP messages; anything
+else goes to stderr, and nothing holds the token.
+
+A sample Claude Code MCP entry, with `coriven` installed globally:
+
+```json
+{
+  "mcpServers": {
+    "coriven": {
+      "command": "coriven",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Without the global install, run the bundle with node:
+`"command": "node", "args": ["<path>/packages/cli/dist/coriven.js", "mcp"]`.
+
 ## Development
 
 ```sh
@@ -80,5 +118,6 @@ npx vitest run packages/cli/src/__tests__/commands.test.ts
 ```
 
 The tests run the CLI in-process against a stand-in `node:http` server on port 0
-(`src/__tests__/stand-in.ts`), with a config folder under the OS temp folder. They never reach
-Coriven, and never read or write `%APPDATA%\coriven\`.
+(`src/__tests__/stand-in.ts`), with a config folder under the OS temp folder. The MCP tests use
+the SDK's in-memory client, and one runs the bundled bin as a child process over real stdio. They
+never reach Coriven, and never read or write `%APPDATA%\coriven\`.
