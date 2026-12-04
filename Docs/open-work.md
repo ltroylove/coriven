@@ -87,17 +87,17 @@ Each item has a kind, which says who can do it:
 
 | Id | What | Why |
 |---|---|---|
-| O-1 | Delete the Supabase project | It was paused on 2026-12-04, with the Vercel project already removed and the keys rotated. It is deleted once A-3 works. |
+| O-1 | Delete the Supabase project | It was paused on 2026-12-04, with the Vercel project already removed and the keys rotated. It is deleted once A-3b works. |
 | O-3 | Whether a backup copy leaves the PC, and where | An off-machine copy is a hosted copy (decision 007). Needed before B-3. |
 
 ## Where each item stands
 
 1. **In flight:** L-1 (#53) and L-2 (#54), the CLI and the MCP server. They target the fixed agent
    contract and a configurable base URL, so they carry on unchanged.
-2. **The first slice (A-1 to A-4)** next, in order: "remind me", end to end, on the new app.
+2. **The first slice (A-1 to A-4)** next: "remind me", end to end, on the new app. A-1 is done. The order is A-2a, A-2b, A-3a, then A-3b and A-4 side by side.
    Nothing else is built until it works on the operator's PC.
 3. **Memory (M-1 to M-3)** after the slice.
-4. **The Claude Code setup (L-3 to L-5)**: the operator's, after A-3. The memory split (L-4) waits
+4. **The Claude Code setup (L-3 to L-5)**: the operator's, after A-3b. The memory split (L-4) waits
    for M-2.
 5. **Running daily and the UI (B-1 to B-3, U-1 to U-5)**: coarse until the slice has been used.
 6. **Retiring the old app (R-1) and Tester (T-1, T-2)** last.
@@ -109,57 +109,69 @@ task and its reminder in `apps/local`, shows on a page with its source, and fire
 locked constraint blocks it. The data is one file outside the repository, and a backup of it
 restores.
 
-### A-2. The service shell (code)
+### A-2a. The service shell: the app, the guards and the tokens (code)
 
 - **What:** the Next.js app in `apps/local`, on `127.0.0.1`.
+  - `serverExternalPackages` keeps the native addon out of the bundle.
+  - `src/server/db.ts` opens one connection per process, at `CORIVEN_DB_PATH` or the default, and migrates it.
   - **The guards, in middleware:**
     - refuse any `Host` other than `127.0.0.1:<port>` or `localhost:<port>`;
-    - refuse a request carrying an `Origin` that is not the service's own;
-    - send no CORS headers;
-    - the agent and tray routes require a valid, unrevoked `cvn_` token;
-    - the page and its own same-origin requests need none.
-  - **`runTool({ name, input, source })`**, borrowed from `apps/web`, without the user: it loads the
-    constraints, blocks a locked match (ADR-007), runs the handler, and writes the audit row with its
-    `source`.
-  - **The task and reminder tools** from the shared registry (`create_task` with reminders, and the
-    reminder tools), on SQLite.
+    - refuse a foreign `Origin`;
+    - send no CORS headers.
+  - **`requireToken`** for route handlers. Tokens are `cvn_`, and only their hash is stored.
+  - **Token commands:** `token:create`, `token:revoke` and `token:list`.
+  - **`GET /api/health`**, which shows the SQLite and sqlite-vec versions.
+  - **Scripts:** `dev` on 3201 and `start` on 3202, both with `-H 127.0.0.1`.
+- **Why:** every later route relies on the guards and the tokens.
+- **Rests on:** plan, Phase 2 item 2; decisions 001 and 007; ADR-016; ADR-017.
+- **Done when:**
+  - tests show a wrong `Host`, a foreign `Origin`, a missing token and a revoked token each refused;
+  - the health route answers under both `next dev --turbopack` and `next start`.
+
+  After A-1.
+
+### A-2b. The service shell: the tools and the agent routes (code)
+
+- **What:**
+  - **`runTool({ name, input, source })`**, borrowed from `apps/web`, without the user: it loads the constraints, blocks a locked match (ADR-007), runs the handler, and writes the audit row with its `source`.
+  - **The task, reminder and constraint tools**, from the shared registry, on SQLite.
   - **The three agent routes, keeping the fixed contract:**
     - `tools/:name` runs `runTool` with `source: 'claude-code'`;
     - `tell` returns `{entities: [], facts: [], failed: []}` until M-2;
     - `context` holds today's tasks and reminders only, until M-3.
-  - **Token commands** for the operator: `npm run token:create -- <name>` prints a token once, and
-    `token:revoke`.
   - **A minimal page** at `/`: today's tasks and due reminders, each with its source.
-  - **Scripts:** `dev` on 3201, and `start` on 3202, both with `-H 127.0.0.1`.
-- **Why:** the CLI and Claude Code need the agent routes; the gate and the audit hold for every write.
+- **Why:** the CLI and Claude Code need the agent routes, and the gate and the audit hold for every write.
 - **Rests on:** plan, Phase 2 item 2; decisions 001, 003 and 007; ADR-007; ADR-009.
-- **Done when:**
-  - tests show a wrong `Host`, a foreign `Origin`, a missing token and a revoked token each refused;
-  - a locked constraint blocks a tool call, and the audit row records `source`;
-  - the native addon loads under both `next dev --turbopack` and `next start`.
+- **Done when:** a locked constraint blocks a tool call, the audit row records `source`, and the agent routes keep their shapes.
 
-  After A-1.
+  After A-2a.
 
-### A-3. The scheduler and the tray (code)
+### A-3a. The tray's routes (code)
 
-- **What:**
-  - **A small Node process in `apps/local`** that opens the same database. Once a minute it finds
-    reminders that are due and not dismissed or snoozed.
-  - **A due-reminders route** for the tray, shaped like `apps/web`'s `GET /api/tasks/due`, behind the
-    token, plus the snooze and dismiss actions.
-  - **The tray** (`apps/tray`):
-    - polls that route with a token held in the OS secure store;
-    - drops its Supabase client and sign-in;
-    - narrows its Tauri CSP to `http://127.0.0.1:3202` (and 3201 for dev).
-  - `npm run start` (or a launcher script) starts the app and the scheduler together.
+- **What:** `GET /api/tasks/due` and `POST /api/tasks/[id]/snooze`, behind the token, at the paths and in the shapes the tray already uses.
+  - **No scheduler process yet.** Nothing in the slice runs on a timer: the tray decides when a reminder fires, from the due route.
+  - The worker ADR-017 describes arrives with its first real job: the nightly Sentinel (M-2) or the scheduled backup (B-3).
 - **Why:** the tray is how reminders arrive.
+- **Rests on:** plan, Phase 2 item 3.
+- **Done when:** a test drives the due query with a fixed clock, and snooze is audited with `source: 'tray'`.
+
+  After A-2b.
+
+### A-3b. The tray on the local service (code)
+
+- **What:** the tray (`apps/tray`):
+  - drops its Supabase client and sign-in;
+  - keeps a pasted `cvn_` token in the OS secure store;
+  - polls `http://127.0.0.1:3202`;
+  - narrows its Tauri CSP to 3202 and 3201;
+  - stops starting the briefing, approval and pattern polls, which have no routes on the local service.
+- **Why:** reminders reach the operator through the tray.
 - **Rests on:** plan, Phase 2 item 3; ADR-014.
 - **Done when:**
-  - a test drives the due-reminders logic with a fixed clock;
-  - on the operator's PC, a reminder created through `POST /api/agent/tools/create_task` fires in the
-    tray at its time.
+  - `cargo test` passes;
+  - on the operator's PC, a reminder created through `POST /api/agent/tools/create_task` fires in the tray at its time.
 
-  After A-2.
+  After A-3a.
 
 ### A-4. `dev:local` for `apps/local` (code)
 
@@ -174,7 +186,7 @@ restores.
 - **Why:** Developer and Tester need the app running where a mistake costs nothing.
 - **Rests on:** plan, Phase 2 item 4.
 - **Done when:** a test shows `dev:local` refuses a database path inside `%APPDATA%\coriven\`, and
-  the page on 3200 shows the seeded tasks. After A-2.
+  the page on 3200 shows the seeded tasks. After A-3a, whose due route its check uses.
 
 ## Phase 3: memory (coarse)
 
@@ -182,7 +194,7 @@ restores.
 
 - **What:** the tables and tools for facts, people, goals and projects, borrowed from `apps/web`'s
   memory schema and handlers and rewritten for SQLite.
-- **Rests on:** plan, Phase 3. After A-2.
+- **Rests on:** plan, Phase 3. After A-2b.
 
 ### M-2. The Sentinel and `tell` (code)
 
@@ -217,7 +229,7 @@ restores.
   - a `SessionStart` hook running `coriven context --hook`;
   - a user-level instruction line saying when to use Coriven.
 - **Done when:** a new Claude Code session in any project shows the summary and lists Coriven's
-  tools. After A-3.
+  tools. After A-3b.
 
 ### L-4. Split the memories (operator)
 
