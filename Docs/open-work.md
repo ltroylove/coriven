@@ -94,7 +94,7 @@ Each item has a kind, which says who can do it:
 
 1. **In flight:** L-2 (#54), the MCP server, in `packages/cli`, beside the `coriven` command. It
    targets the fixed agent contract and a configurable base URL, so it carries on unchanged.
-2. **The first slice (A-1 to A-4)** next: "remind me", end to end, on the new app. A-1 is done. The order is A-2a, A-2b, A-3a, then A-3b and A-4 side by side.
+2. **The first slice (A-1 to A-4)** next: "remind me", end to end, on the new app. A-1 and A-2a are done. The order is A-2b, A-3a, then A-3b and A-4 side by side.
    Nothing else is built until it works on the operator's PC.
 3. **Memory (M-1 to M-3)** after the slice.
 4. **The Claude Code setup (L-3 to L-5)**: the operator's, after A-3b. The memory split (L-4) waits
@@ -108,27 +108,6 @@ Goal: "remind me Friday at 3pm to water the plants", said through the CLI or Cla
 task and its reminder in `apps/local`, shows on a page with its source, and fires in the tray. A
 locked constraint blocks it. The data is one file outside the repository, and a backup of it
 restores.
-
-### A-2a. The service shell: the app, the guards and the tokens (code)
-
-- **What:** the Next.js app in `apps/local`, on `127.0.0.1`.
-  - `serverExternalPackages` keeps the native addon out of the bundle.
-  - `src/server/db.ts` opens one connection per process, at `CORIVEN_DB_PATH` or the default, and migrates it.
-  - **The guards, in middleware:**
-    - refuse any `Host` other than `127.0.0.1:<port>` or `localhost:<port>`;
-    - refuse a foreign `Origin`;
-    - send no CORS headers.
-  - **`requireToken`** for route handlers. Tokens are `cvn_`, and only their hash is stored.
-  - **Token commands:** `token:create`, `token:revoke` and `token:list`.
-  - **`GET /api/health`**, which shows the SQLite and sqlite-vec versions.
-  - **Scripts:** `dev` on 3201 and `start` on 3202, both with `-H 127.0.0.1`.
-- **Why:** every later route relies on the guards and the tokens.
-- **Rests on:** plan, Phase 2 item 2; decisions 001 and 007; ADR-016; ADR-017.
-- **Done when:**
-  - tests show a wrong `Host`, a foreign `Origin`, a missing token and a revoked token each refused;
-  - the health route answers under both `next dev --turbopack` and `next start`.
-
-  After A-1.
 
 ### A-2b. The service shell: the tools and the agent routes (code)
 

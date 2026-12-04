@@ -22,24 +22,40 @@ Local git hooks, versioned so every clone can use them.
 
 The applications, each an npm workspace:
 
-- `apps/local/`: the local-first app being built (ADR-017). Today it holds only the store.
+- `apps/local/`: the local-first app being built (ADR-017). Today it holds the store and the
+  service shell: the guards, the tokens and a health route.
 - `apps/web/`: the old hosted web app, now the reference only.
 - `apps/tray/`: the desktop tray.
 
 They share no code. The tray talks to the web app only over HTTP, and reads the same Supabase
 project for sign-in. The root `package.json` runs the web app and the tray with `npm run dev`,
-`npm run tray:dev` and `npm run tray:build`. The root `typecheck` and `test` scripts and the root
-`vitest.config.ts` include `apps/local`.
+`npm run tray:dev` and `npm run tray:build`. The root `typecheck`, `lint` and `test` scripts and the
+root `vitest.config.ts` include `apps/local`.
 
 ## `apps/local/`
 
-The local-first, single-user app (ADR-017), workspace name `@personal-assistant/local`, ESM. So far
-it is only the **store**: a SQLite database through `better-sqlite3`, with `sqlite-vec` pinned to
-exactly `0.1.9`. There is no Next.js app, guard, tool or route yet (`Docs/open-work.md` A-2 to A-4).
-Its scripts are `typecheck` (`tsc --noEmit`) and `test` (`vitest run`, `node` environment).
+The local-first, single-user app (ADR-017), workspace name `@personal-assistant/local`, ESM. It is
+the **store** (a SQLite database through `better-sqlite3`, with `sqlite-vec` pinned to exactly
+`0.1.9`) and the **service shell**: a Next.js 15 App Router app on `127.0.0.1` with the Host and
+Origin guards, the `cvn_` tokens and `GET /api/health`. There is no tool, agent route or page yet
+(`Docs/open-work.md` A-2b to A-4). `next.config.ts` lists `better-sqlite3` and `sqlite-vec` in
+`serverExternalPackages`, so the native addon is never bundled; `eslint.config.mjs` is `apps/web`'s
+FlatCompat config.
+
+Its scripts: `dev` (`next dev --turbopack -H 127.0.0.1 -p 3201`), `build` (`next build`), `start`
+(`next start -H 127.0.0.1 -p 3202`), `lint` (`next lint` over `src` and `scripts`), `typecheck`
+(`tsc --noEmit`, `src` and `scripts`), `test` (`vitest run`, `node` environment), and
+`token:create`, `token:revoke` and `token:list` (`tsx scripts/token.ts`).
 
 | Path | What it holds |
 |---|---|
+| `src/middleware.ts` | `middleware(request)`, on the Node runtime, for every path, `OPTIONS` included: applies `guardRequest` with `process.env.PORT`, which Next sets to the port it listens on under both `next dev` and `next start`. Does nothing else, so it needs no database. |
+| `src/server/guards.ts` | `checkHost(host, port)`: true only for `127.0.0.1:<port>` or `localhost:<port>` (against DNS rebinding); a missing `Host` or an unknown port is refused. `checkOrigin(origin, port)`: true for no `Origin` (the CLI and the tray send none) or `http://127.0.0.1:<port>` / `http://localhost:<port>`. `guardRequest(headers, port)` returns a plain 403, or null. No response carries an `Access-Control-Allow-*` header. |
+| `src/server/db.ts` | The server's one connection per process. `getDb()` memoises a promise, so concurrent first callers share one `openDatabase` and one `migrate`. The path is `CORIVEN_DB_PATH` or `defaultDatabasePath()`; the backup folder `CORIVEN_BACKUP_DIR` or `defaultBackupDir()`. `migrationsDir()` finds `migrations/` from the working directory (`apps/local`, or the repository root under vitest), since `import.meta.url` is not the source file once bundled. `closeDb()` closes it, for scripts and tests. Every route and script uses this module. |
+| `src/server/tokens.ts` | Tokens for every client but the browser page (ADR-016, no `user_id`), copied from `apps/web/src/lib/agent/token.ts`. `createToken(db, name)` returns `cvn_` plus 32 random bytes in base64url and stores only the SHA-256 hex in `agent_tokens`. `revokeToken(db, idOrName)` revokes by id, or else every unrevoked token with that name, and returns the count. `listTokens(db)` returns id, name and times, never a hash. `requireToken(request)` reads `Authorization: Bearer cvn_…` and returns null for a known, unrevoked token (setting `last_used_at`), or a 401. |
+| `src/app/api/health/route.ts` | `GET /api/health`, Node runtime, no token: `{ ok: true, sqlite, vec }` from `select sqlite_version(), vec_version()`. |
+| `src/server/__tests__/` | `guards` (AC1–AC3, the functions and `middleware`), `tokens` (AC4, AC7), `db` (AC5, a temp file, with the default paths mocked to throw) and `health` (AC6), on throwaway databases only. |
+| `scripts/token.ts` | The token commands, on `src/server/db.ts`'s database: `create <name>` prints the token once, `revoke <id or name>`, `list`. |
 | `src/db/open.ts` | `openDatabase(path)`: opens the file (or `:memory:`) with WAL, `foreign_keys`, `busy_timeout`, a 64 MiB `cache_size` and `mmap_size`, and loads sqlite-vec through `vectors.ts`'s `loadVectorExtension(db)`. `defaultDatabasePath()` is `%APPDATA%\coriven\coriven.db` on Windows (`~/.config/coriven/coriven.db` elsewhere), and `defaultBackupDir()` is the `backups` folder beside it. Neither reads the disk. |
 | `src/db/migrate.ts` | `migrate(db, { dir, backupDir })`, async: applies the numbered `NNNN_*.sql` files in `dir` in order, each in its own transaction, and records each in `schema_migrations` (version, name, applied_at). A file already recorded never runs again. Before the first pending migration, a file-backed database with tables is copied with `db.backup()` to `backupDir/coriven-<UTC timestamp>-before-<version>.db`. A failing migration rolls back and throws an error naming its file. |
 | `src/db/vectors.ts` | The only code that calls sqlite-vec (ADR-017). `loadVectorExtension(db)` loads the extension into a connection. `toBlob(v, dims = 1536)` rejects a wrong length, a non-finite value or a zero norm, normalises to unit length and returns a float32 `Buffer`; `fromBlob` reads one back. `search(db, { table, column, query, k, where?, params?, engine? })` returns `{ id, distance }[]` by ascending cosine distance, with `vec_distance_cosine`, or ranked by `1 - dot` in JavaScript with `engine: 'js'`. Table and column names must be plain identifiers; `where` is SQL written in code, its values passed in `params`. |
@@ -47,8 +63,11 @@ Its scripts are `typecheck` (`tsc --noEmit`) and `test` (`vitest run`, `node` en
 | `src/db/__tests__/` | Tests on throwaway databases only (`:memory:` or files under the OS temp folder): `open`, `migrate` (backup and restore, rollback, from migrations written to a temp folder), `schema` (the checks and the reminder cascade), `vectors` (the `toBlob` guards; sqlite-vec and JavaScript search agreeing). |
 | `migrations/0001_initial.sql` | The first schema, `STRICT` tables with no `user_id`: `tasks` (with `source`), `task_reminders` (cascading on its task, ADR-004), `constraints` (what `evaluateConstraint` reads: `rule`, `rationale`, `scope`, `locked`), `audit_log` (JSON `input`, `source`) and `agent_tokens` (only a hash, ADR-016). Ids are `TEXT`, times ISO-8601 UTC `TEXT`, booleans 0/1, and `apps/web`'s enums and `WRITE_SOURCES` become `CHECK`s. |
 
-- **Depends on:** `better-sqlite3`, `sqlite-vec`.
-- **Used by:** nothing yet; the service shell (A-2) is its first caller.
+- **Depends on:** `better-sqlite3`, `sqlite-vec`, `next`, `react`, `react-dom`; `tsx` for the token
+  commands.
+- **Used by:** the store (`src/db/`) by `src/server/db.ts`, which the health route, `requireToken`
+  and `scripts/token.ts` use. Nothing outside `apps/local` calls it yet; the CLI, the agent routes
+  (A-2b) and the tray (A-3) are its next callers.
 
 ## `apps/tray/`
 
