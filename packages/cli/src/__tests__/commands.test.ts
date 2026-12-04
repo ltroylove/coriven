@@ -213,15 +213,14 @@ describe('AC1: each subcommand sends the right request and prints the result', (
     expect(server.requests).toHaveLength(0)
   })
 
-  it('AC1: --help lists every subcommand, and mcp is not yet available', async () => {
+  it('AC1: --help lists every subcommand', async () => {
     const help = await cli(['--help'])
     expect(help.code).toBe(0)
     for (const name of ['context', 'today', 'task add', 'remind', 'tell', 'recall', 'token set', 'mcp']) {
       expect(help.stdout).toContain(name)
     }
-    const mcp = await cli(['mcp'])
-    expect(mcp.code).toBe(1)
-    expect(mcp.stderr).toContain('not yet available')
+    // mcp itself is tested in mcp.test.ts (#54).
+    expect(help.stdout).not.toContain('not yet available')
   })
 })
 
