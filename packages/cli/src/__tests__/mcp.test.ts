@@ -79,6 +79,8 @@ describe('AC2: only names in ALL_TOOL_NAMES are listed', () => {
   it('AC2: search_email_metadata, and any other TOOL_DEFINITIONS key missing from ALL_TOOL_NAMES, is not listed', async () => {
     const c = await connect()
     const names = (await c.listTools()).tools.map((t) => t.name)
+    // Not vacuous: the registry's tools are listed, and only the left-out keys are missing.
+    expect(names).toEqual(expect.arrayContaining([...ALL_TOOL_NAMES]))
     const left = Object.keys(TOOL_DEFINITIONS).filter((k) => !(ALL_TOOL_NAMES as string[]).includes(k))
     expect(left).toContain('search_email_metadata')
     for (const name of left) expect(names).not.toContain(name)
