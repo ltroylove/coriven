@@ -1,5 +1,8 @@
 # Modules
 
+> **This map describes `apps/web`, the old hosted app, now the reference only.** Coriven is being
+> rebuilt local-first in `apps/local` (ADR-017, 2026-12-04); see `CLAUDE.md` and `Docs/open-work.md`.
+
 Where things live, one section per source folder. Deeper folders are described inside their
 parent's section.
 

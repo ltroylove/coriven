@@ -1,5 +1,8 @@
 # Running
 
+> **This map describes `apps/web`, the old hosted app, now the reference only.** Coriven is being
+> rebuilt local-first in `apps/local` (ADR-017, 2026-12-04); see `CLAUDE.md` and `Docs/open-work.md`.
+
 How to install, check and start the code. The commands a Doctrine Developer run uses are in
 `.doctrine/manifest.json` under `commands`; they are listed first.
 
