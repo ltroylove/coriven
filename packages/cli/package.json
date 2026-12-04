@@ -17,10 +17,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
-  "dependencies": {
-    "@personal-assistant/types": "*"
-  },
   "devDependencies": {
+    "@personal-assistant/types": "*",
     "@types/node": "^26.0.0",
     "esbuild": "^0.28.2",
     "typescript": "^5.8.2",
