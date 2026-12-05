@@ -158,3 +158,33 @@ describe('0002_memory.sql', () => {
     expect(db.prepare('SELECT preferences, facts FROM user_context').get()).toEqual({ preferences: '{}', facts: '{}' })
   })
 })
+
+describe('0003_chat.sql', () => {
+  const add = (role: string, content: string) =>
+    db.prepare('INSERT INTO chat_messages (id, role, content) VALUES (?, ?, ?)').run(randomUUID(), role, content)
+
+  it('AC8: chat_messages takes user and assistant rows, and defaults created_at to ISO-8601 UTC', () => {
+    add('user', JSON.stringify([{ type: 'text', text: 'Hello' }]))
+    add('assistant', JSON.stringify([{ type: 'text', text: 'Hi' }]))
+    const rows = db.prepare('SELECT role, created_at FROM chat_messages ORDER BY rowid').all() as { role: string; created_at: string }[]
+    expect(rows.map(r => r.role)).toEqual(['user', 'assistant'])
+    for (const r of rows) expect(r.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+  })
+
+  it('AC8: rejects a role other than user or assistant', () => {
+    for (const role of ['system', 'tool', '']) {
+      expect(() => add(role, '[]'), role).toThrow(/CHECK constraint/)
+    }
+  })
+
+  it('AC8: rejects content that is not valid JSON', () => {
+    expect(() => add('user', '[{not json')).toThrow(/CHECK constraint/)
+  })
+
+  it('AC8: has no user_id column, and an index on created_at', () => {
+    const cols = db.prepare('SELECT name FROM pragma_table_info(?)').pluck().all('chat_messages') as string[]
+    expect(cols.sort()).toEqual(['content', 'created_at', 'id', 'role'])
+    const indexes = db.prepare("SELECT name FROM pragma_index_list('chat_messages')").pluck().all() as string[]
+    expect(indexes).toContain('chat_messages_created_at_idx')
+  })
+})
