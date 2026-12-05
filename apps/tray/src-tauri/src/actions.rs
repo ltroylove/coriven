@@ -24,12 +24,12 @@
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 use crate::{
-    auth::{AuthState, AuthStatus},
+    auth::AuthState,
     offline::{post_snooze, DueCache, QueuedSnooze, SnoozeQueue, SnoozeResult, SNOOZE_60M},
-    poll::PollState,
+    poll::{token_refused, PollState},
 };
 
 // ---------------------------------------------------------------------------
@@ -132,7 +132,7 @@ pub async fn handle_action(
 
 /// Execute a snooze action.
 ///
-/// Attempts a live POST. On 401, emits a token-refresh signal to the webview.
+/// Attempts a live POST. On 401, marks the token refused and tells the webview.
 /// On network/5xx failure, enqueues for retry.
 async fn handle_snooze(
     app: &AppHandle,
@@ -143,9 +143,9 @@ async fn handle_snooze(
     let (token, api_base_url) = match get_auth_and_url(app, poll_state) {
         Some(pair) => pair,
         None => {
-            // Not signed in — queue the snooze so it can be delivered after auth.
+            // No usable token — queue the snooze so it can be delivered once one is set.
             eprintln!(
-                "[coriven-tray] actions: snooze queued (not signed in) reminder={}",
+                "[coriven-tray] actions: snooze queued (no token) reminder={}",
                 reminder_id
             );
             enqueue_snooze(app, reminder_id, minutes);
@@ -158,9 +158,9 @@ async fn handle_snooze(
             // Success — nothing more to do; the next poll will see the updated snoozed_until.
         }
         SnoozeResult::Unauthorized => {
-            // 401: signal the webview to refresh the session.
-            emit_refresh_needed(app);
-            // Queue the snooze for retry after refresh.
+            // 401: the token was refused; pause until a new one is set.
+            token_refused(app);
+            // Queue the snooze for retry once a new token is set.
             enqueue_snooze(app, reminder_id, minutes);
         }
         SnoozeResult::Failed(_) => {
@@ -229,40 +229,15 @@ fn enqueue_snooze(app: &AppHandle, reminder_id: &str, minutes: u32) {
     }
 }
 
-/// Extract the current access token and API base URL from managed state.
-/// Returns None if not signed in or state is unavailable.
+/// The token (from `AuthState::poll_token()`) and the API base URL.
+/// Returns None when there is no token in `token_set`, or state is unavailable.
 fn get_auth_and_url(
     app: &AppHandle,
     poll_state: &Arc<Mutex<PollState>>,
 ) -> Option<(String, String)> {
-    let auth_state = app.try_state::<AuthState>()?;
-    let (status, opt_token) = auth_state.get_session().ok()?;
-    if status != AuthStatus::SignedIn {
-        return None;
-    }
-    let token = opt_token?;
+    let token = app.try_state::<AuthState>()?.poll_token()?;
     let api_base_url = poll_state.lock().ok()?.api_base_url.clone();
     Some((token, api_base_url))
-}
-
-/// Emit a Tauri event to the webview requesting a session token refresh.
-///
-/// Token refresh design (Wave 6.2.2):
-/// The Supabase refresh token path requires webview interaction — the refresh
-/// call uses the JS Supabase client which holds the session. Rust cannot call
-/// Supabase directly without embedding the full JS SDK.
-///
-/// Instead: on a 401, the tray emits `coriven://auth/refresh-needed`. The
-/// webview listens for this event, calls `supabase.auth.refreshSession()`, and
-/// on success calls `notify_signed_in` with the new access token. This keeps
-/// the thin-shell constraint: no Supabase client in Rust.
-///
-/// If the webview is not open (normal for a background tray), the event is not
-/// received and the snooze is queued. On the next tray-window open, the webview
-/// can check auth state and refresh proactively.
-fn emit_refresh_needed(app: &AppHandle) {
-    eprintln!("[coriven-tray] actions: emitting auth refresh-needed event to webview");
-    let _ = app.emit("coriven://auth/refresh-needed", ());
 }
 
 // ---------------------------------------------------------------------------
@@ -281,7 +256,7 @@ pub async fn snooze_all(
     let (token, api_base_url) = match get_auth_and_url(&app, &poll_state) {
         Some(pair) => pair,
         None => {
-            eprintln!("[coriven-tray] actions: snooze_all skipped — not signed in");
+            eprintln!("[coriven-tray] actions: snooze_all skipped — no token");
             return;
         }
     };
@@ -325,7 +300,7 @@ pub async fn snooze_all(
                 succeeded += 1;
             }
             SnoozeResult::Unauthorized => {
-                emit_refresh_needed(&app);
+                token_refused(&app);
                 enqueue_snooze(&app, &reminder.id, SNOOZE_60M);
                 queued += 1;
             }
@@ -574,16 +549,16 @@ mod tests {
     }
 
     // ---------------------------------------------------------------------------
-    // Token refresh on 401 — decision test
+    // Token refused on 401 — decision test
     // ---------------------------------------------------------------------------
 
-    /// Verify the refresh-needed decision: 401 must trigger a refresh signal
-    /// AND enqueue the snooze for retry. This tests the outcome shape, not the
-    /// actual HTTP call (which requires a live Tauri app).
+    /// Verify the 401 decision: the token is marked refused AND the snooze is
+    /// queued for retry. This tests the outcome shape, not the actual HTTP call
+    /// (which requires a live Tauri app).
     #[test]
     fn on_401_snooze_is_queued_for_retry() {
         // Simulate the handling of a SnoozeResult::Unauthorized.
-        // In the real code path: emit_refresh_needed(app) + enqueue_snooze(app, id, minutes).
+        // In the real code path: token_refused(app) + enqueue_snooze(app, id, minutes).
         // Here we verify the queue state after the simulated handling.
         let mut queue = SnoozeQueue::default();
         // Simulate enqueue_snooze without AppHandle (push directly).
@@ -594,7 +569,12 @@ mod tests {
         });
         assert_eq!(queue.depth(), 1);
         assert_eq!(queue.entries[0].reminder_id, "rem-401");
-        // The refresh signal is emitted via app.emit — tested manually at runtime.
+        // The token-refused event is emitted via app.emit — tested manually at runtime.
+        // What it does to the token state:
+        let auth = AuthState::new();
+        auth.set_token("cvn_x".to_string());
+        auth.mark_refused();
+        assert_eq!(auth.poll_token(), None, "a refused token pauses snoozes and polling");
     }
 
     // ---------------------------------------------------------------------------
