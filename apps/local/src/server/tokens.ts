@@ -84,3 +84,19 @@ export async function requireToken(request: Request): Promise<Response | null> {
   const db = await getDb()
   return verifyToken(db, match[1]) ? null : unauthorized()
 }
+
+/**
+ * As `requireToken`, for a route that needs to know which token called: returns `{ name }` for a
+ * known, unrevoked token (setting `last_used_at`), and the same 401 otherwise.
+ */
+export async function requireTokenName(request: Request): Promise<{ name: string } | Response> {
+  const match = /^Bearer (\S+)$/.exec(request.headers.get('authorization') ?? '')
+  if (!match || !TOKEN_PATTERN.test(match[1])) return unauthorized()
+  const db = await getDb()
+  const row = db
+    .prepare(
+      `UPDATE agent_tokens SET last_used_at = ${NOW} WHERE token_hash = ? AND revoked_at IS NULL RETURNING name`,
+    )
+    .get(hashToken(match[1])) as { name: string } | undefined
+  return row ? { name: row.name } : unauthorized()
+}
