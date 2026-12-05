@@ -13,7 +13,8 @@
     "test": "vitest run",
     "token:create": "tsx scripts/token.ts create",
     "token:revoke": "tsx scripts/token.ts revoke",
-    "token:list": "tsx scripts/token.ts list"
+    "token:list": "tsx scripts/token.ts list",
+    "worker": "tsx src/worker/index.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.105.0",

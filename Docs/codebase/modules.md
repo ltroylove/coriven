@@ -22,8 +22,8 @@ Local git hooks, versioned so every clone can use them.
 
 The applications, each an npm workspace:
 
-- `apps/local/`: the local-first app being built (ADR-017). Today it holds the store and the
-  service shell: the guards, the tokens, `runTool` with the constraint gate and the audit, the
+- `apps/local/`: the local-first app being built (ADR-017). Today it holds the store, the worker
+  (a daily local backup) and the service shell: the guards, the tokens, `runTool` with the constraint gate and the audit, the
   task, reminder and constraint tools, the agent routes, a health route and a page at `/`.
 - `apps/web/`: the old hosted web app, now the reference only.
 - `apps/tray/`: the desktop tray.
@@ -40,7 +40,8 @@ the **store** (a SQLite database through `better-sqlite3`, with `sqlite-vec` pin
 `0.1.9`) and the **service shell**: a Next.js 15 App Router app on `127.0.0.1` with the Host and
 Origin guards, the `cvn_` tokens, `runTool` (the constraint gate and the audit), the task, reminder
 and constraint tools, the agent routes, the tray's routes, `GET /api/health` and a plain page at
-`/`, and `dev:local`, which runs it on 3200 against a throwaway database. There is no scheduler process. It depends on
+`/`, and `dev:local`, which runs it on 3200 against a throwaway database. Beside the service runs
+the **worker** (`src/worker/`, `npm run worker`), whose one job is a daily local backup. It depends on
 `@personal-assistant/types` for the tool definitions. `next.config.ts` lists `better-sqlite3` and `sqlite-vec` in
 `serverExternalPackages`, so the native addon is never bundled; `eslint.config.mjs` is `apps/web`'s
 FlatCompat config.
@@ -50,8 +51,9 @@ Its scripts: `dev` (`next dev --turbopack -H 127.0.0.1 -p 3201`), `build` (`next
 (`tsc --noEmit`, `src` and `scripts`), `test` (`vitest run`, `node` environment by default, with
 `@vitejs/plugin-react` registered; the component and route tests, `.tsx` files, opt into jsdom with
 `// @vitest-environment jsdom` and use `@testing-library/react`),
-`dev:local` (`tsx scripts/dev-local.ts`, which the root `npm run dev:local` runs), and
-`token:create`, `token:revoke` and `token:list` (`tsx scripts/token.ts`).
+`dev:local` (`tsx scripts/dev-local.ts`, which the root `npm run dev:local` runs),
+`token:create`, `token:revoke` and `token:list` (`tsx scripts/token.ts`), and `worker`
+(`tsx src/worker/index.ts`).
 
 | Path | What it holds |
 |---|---|
@@ -79,7 +81,9 @@ Its scripts: `dev` (`next dev --turbopack -H 127.0.0.1 -p 3201`), `build` (`next
 | `scripts/seed.ts` | `seed(db, now)`: the made-up data `dev:local` starts with, in one transaction. Tasks in every status, due today in the PC's time zone so `/` shows them; two reminders due within the hour and one snoozed eight hours past `now`; one unlocked and one locked constraint; a `dev-local` token, whose value it returns. |
 | `scripts/__tests__/` | `dev-local.test.ts`: the path check (strings only), the built environment, the seed on a temp database (through `loadDueReminders` and `verifyToken`), and the root `dev:local` and `test` scripts. |
 | `src/db/open.ts` | `openDatabase(path)`: opens the file (or `:memory:`) with WAL, `foreign_keys`, `busy_timeout`, a 64 MiB `cache_size` and `mmap_size`, and loads sqlite-vec through `vectors.ts`'s `loadVectorExtension(db)`. `defaultDatabasePath()` is `%APPDATA%\coriven\coriven.db` on Windows (`~/.config/coriven/coriven.db` elsewhere), and `defaultBackupDir()` is the `backups` folder beside it. Neither reads the disk. |
-| `src/db/migrate.ts` | `migrate(db, { dir, backupDir })`, async: applies the numbered `NNNN_*.sql` files in `dir` in order, each in its own transaction, and records each in `schema_migrations` (version, name, applied_at). A file already recorded never runs again. Before the first pending migration, a file-backed database with tables is copied with `db.backup()` to `backupDir/coriven-<UTC timestamp>-before-<version>.db`. A failing migration rolls back and throws an error naming its file. |
+| `src/db/migrate.ts` | `migrate(db, { dir, backupDir })`, async: applies the numbered `NNNN_*.sql` files in `dir` in order, each in its own transaction, and records each in `schema_migrations` (version, name, applied_at). A file already recorded never runs again. Before the first pending migration, a file-backed database with tables is copied with `db.backup()` to `backupDir/coriven-<UTC timestamp>-before-<version>.db`. A failing migration rolls back and throws an error naming its file. The timestamp comes from `stamp.ts`. |
+| `src/db/stamp.ts` | `utcStamp(date)`: `20261204T213643180Z`, UTC and safe in a Windows file name. Every backup's name carries one, so the migration backups and the daily backups sort together. |
+| `src/worker/` | The worker, a Node process beside the service for jobs outside the request cycle (ADR-017). `index.ts`: `startWorker({ dbPath, backupDir, now, timer, log, openDb?, isAlive? })` takes the lock, opens the database with `openDatabase` (never `getDb()`, so it never migrates), runs a check at start and every `CHECK_INTERVAL_MS` (an hour), and returns `{ ready, stop() }`; `stop()` clears the timer, waits for a running check, closes the database and releases the lock. Run directly, it wires `databasePath()` and `backupDir()`, the real clock and timer, logs one JSON line per event, and stops on `SIGINT` and `SIGTERM`. `lock.ts`: `acquireLock(path, { pid?, isAlive? })` writes `worker.lock` (beside the database, `lockPath(dbPath)`) exclusively with the pid; a lock naming a live process throws `WorkerLockedError` naming it, one naming a dead process (`processIsAlive`, `process.kill(pid, 0)`) is taken over; `release()` deletes it only while it names this pid. `backup.ts`: `runBackup(db, { dir, now, log })` writes `coriven-<stamp>-daily.db` with `db.backup()` when the newest daily backup is more than 24 hours old or there is none, skips a database with no tables, removes a partial file and returns `failed` when the copy fails (the next check retries), and keeps the `DAILY_KEEP` (14) newest daily backups; it never touches a migration backup or any other file. `__tests__/`: `backup`, `lock` and `worker`, on temp folders with an injected clock, timer and liveness check. |
 | `src/db/vectors.ts` | The only code that calls sqlite-vec (ADR-017). `loadVectorExtension(db)` loads the extension into a connection. `toBlob(v, dims = 1536)` rejects a wrong length, a non-finite value or a zero norm, normalises to unit length and returns a float32 `Buffer`; `fromBlob` reads one back. `search(db, { table, column, query, k, where?, params?, engine? })` returns `{ id, distance }[]` by ascending cosine distance, with `vec_distance_cosine`, or ranked by `1 - dot` in JavaScript with `engine: 'js'`. Table and column names must be plain identifiers; `where` is SQL written in code, its values passed in `params`. |
 | `src/db/index.ts` | Re-exports `open`, `migrate` and `vectors`. |
 | `src/db/__tests__/` | Tests on throwaway databases only (`:memory:` or files under the OS temp folder): `open`, `migrate` (backup and restore, rollback, from migrations written to a temp folder), `schema` (the checks and the reminder cascade), `vectors` (the `toBlob` guards; sqlite-vec and JavaScript search agreeing). |

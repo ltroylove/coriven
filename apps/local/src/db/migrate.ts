@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
+import { utcStamp } from './stamp'
 
 export interface MigrateOptions {
   /** The folder of numbered `.sql` files: `0001_initial.sql`, `0002_….sql`, … */
@@ -43,11 +44,6 @@ function hasTables(db: Database.Database): boolean {
     db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' LIMIT 1").get() !==
     undefined
   )
-}
-
-/** `20261204T213643180Z`: UTC, and safe in a Windows file name. */
-function utcStamp(date: Date): string {
-  return date.toISOString().replace(/[-:.]/g, '')
 }
 
 /**
