@@ -1,7 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withConfigFileEnv } from './config-env'
 
 /** The SDK constructors, mocked: nothing here reaches the network. */
 const sdk = vi.hoisted(() => ({
@@ -29,34 +27,13 @@ vi.mock('@google/genai', () => ({
 const ANTHROPIC = 'sk-ant-made-up-key'
 const GEMINI = 'gemini-made-up-key'
 
-const VARS = ['CORIVEN_CONFIG_PATH', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY'] as const
-let saved: Record<string, string | undefined>
-let dir: string
-let file: string
+const { write } = withConfigFileEnv('coriven-ai-')
 
 beforeEach(() => {
   vi.resetModules()
   sdk.anthropic.mockClear()
   sdk.gemini.mockClear()
-  saved = Object.fromEntries(VARS.map((k) => [k, process.env[k]]))
-  dir = mkdtempSync(path.join(tmpdir(), 'coriven-ai-'))
-  file = path.join(dir, 'config.json')
-  process.env.CORIVEN_CONFIG_PATH = file
-  delete process.env.ANTHROPIC_API_KEY
-  delete process.env.GEMINI_API_KEY
 })
-
-afterEach(() => {
-  for (const k of VARS) {
-    if (saved[k] === undefined) delete process.env[k]
-    else process.env[k] = saved[k]
-  }
-  rmSync(dir, { recursive: true, force: true })
-})
-
-function write(content: Record<string, unknown>): void {
-  writeFileSync(file, JSON.stringify(content), 'utf8')
-}
 
 describe('ai: no key', () => {
   it('AC9: importing ai.ts with no keys does not throw', async () => {

@@ -1,38 +1,13 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { anthropicKey, ConfigFileError, configPath, geminiKey, models } from '../config-file'
+import { withConfigFileEnv } from './config-env'
 
 /** Made-up keys: never real ones. */
 const FILE_ANTHROPIC = 'sk-ant-made-up-file-key'
 const FILE_GEMINI = 'gemini-made-up-file-key'
 
-const VARS = ['CORIVEN_CONFIG_PATH', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY'] as const
-let saved: Record<string, string | undefined>
-let dir: string
-let file: string
-
-beforeEach(() => {
-  saved = Object.fromEntries(VARS.map((k) => [k, process.env[k]]))
-  dir = mkdtempSync(path.join(tmpdir(), 'coriven-config-'))
-  file = path.join(dir, 'config.json')
-  process.env.CORIVEN_CONFIG_PATH = file
-  delete process.env.ANTHROPIC_API_KEY
-  delete process.env.GEMINI_API_KEY
-})
-
-afterEach(() => {
-  for (const k of VARS) {
-    if (saved[k] === undefined) delete process.env[k]
-    else process.env[k] = saved[k]
-  }
-  rmSync(dir, { recursive: true, force: true })
-})
-
-function write(content: unknown): void {
-  writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content), 'utf8')
-}
+const config = withConfigFileEnv('coriven-config-')
+const { write } = config
 
 const FULL = {
   anthropic_api_key: FILE_ANTHROPIC,
@@ -100,7 +75,7 @@ describe('config-file: a file that is not a JSON object', () => {
       }
       expect(caught).toBeInstanceOf(ConfigFileError)
       const message = (caught as Error).message
-      expect(message).toContain(file)
+      expect(message).toContain(config.file())
       expect(message).not.toContain(FILE_ANTHROPIC)
       expect(message).not.toContain(FILE_GEMINI)
     }
