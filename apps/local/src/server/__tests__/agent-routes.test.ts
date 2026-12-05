@@ -1,7 +1,29 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withConfigFileEnv } from './config-env'
 import { IN_MEMORY, withServerDbEnv } from './db-env'
 
+/** The Sentinel's model and the embeddings, mocked: no network and no live AI. */
+const ai = vi.hoisted(() => ({ create: vi.fn() }))
+
+vi.mock('../ai', async importOriginal => ({
+  ...(await importOriginal<typeof import('../ai')>()),
+  anthropic: () => ({ messages: { create: ai.create } }),
+}))
+
+vi.mock('../memory/embedding', () => ({ embedMemory: async () => null }))
+
 withServerDbEnv(() => IN_MEMORY)
+withConfigFileEnv('coriven-agent-routes-')
+
+/** Made-up keys: never real ones. */
+const ANTHROPIC = 'sk-ant-made-up-key'
+const GEMINI = 'gemini-made-up-key'
+
+beforeEach(() => {
+  ai.create.mockReset()
+  process.env.ANTHROPIC_API_KEY = ANTHROPIC
+  process.env.GEMINI_API_KEY = GEMINI
+})
 
 const BASE = 'http://127.0.0.1:3202'
 
@@ -69,7 +91,7 @@ describe('POST /api/agent/tools/[name]', () => {
   it('AC6: a tool not in the map returns 404, even one in the shared registry', async () => {
     const { token, tools } = await server()
 
-    for (const name of ['save_memory', 'no_such_tool', 'toString']) {
+    for (const name of ['recall_memories', 'no_such_tool', 'toString']) {
       const res = await tools.POST(post(`/api/agent/tools/${name}`, '{}', token), params(name))
       expect(res.status, name).toBe(404)
       expect(await res.json()).toEqual({ error: 'Unknown tool' })
@@ -86,16 +108,86 @@ describe('POST /api/agent/tools/[name]', () => {
     }
     expect(db.prepare('SELECT count(*) AS n FROM audit_log').get()).toEqual({ n: 0 })
   })
+
+  it('AC6 (#82): save_memory is in the map: it saves the content with source claude-code', async () => {
+    const { db, token, tools } = await server()
+
+    const res = await tools.POST(post('/api/agent/tools/save_memory', JSON.stringify({ content: 'Sam likes rock climbing' }), token), params('save_memory'))
+
+    expect(res.status).toBe(200)
+    expect((await res.json()).is_error).toBe(false)
+    expect(db.prepare('SELECT content, source FROM memories').all()).toEqual([
+      { content: 'Sam likes rock climbing', source: 'claude-code' },
+    ])
+  })
 })
 
 describe('POST /api/agent/tell', () => {
-  it('AC7: with a token and { text } it returns { entities: [], facts: [], failed: [] }', async () => {
-    const { token, tell } = await server()
+  /** The mocked Sentinel model extracts one entity and two facts. */
+  function sentinelExtracts() {
+    ai.create.mockResolvedValue({
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            entities: [{ name: 'Sam', type: 'person', description: 'A made-up friend' }],
+            facts: ['Sam likes rock climbing', 'The plants need water on Fridays'],
+          }),
+        },
+      ],
+    })
+  }
 
-    const res = await tell.POST(post('/api/agent/tell', JSON.stringify({ text: 'The plants need water on Fridays.' }), token))
+  it('AC5: with a token and { text } it returns what the mocked Sentinel saved as { entities, facts, failed }', async () => {
+    const { db, token, tell } = await server()
+    sentinelExtracts()
+
+    const res = await tell.POST(post('/api/agent/tell', JSON.stringify({ text: 'Sam likes rock climbing. The plants need water on Fridays.' }), token))
 
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ entities: [], facts: [], failed: [] })
+    expect(await res.json()).toEqual({
+      entities: [{ name: 'Sam', type: 'person' }],
+      facts: ['Sam likes rock climbing', 'The plants need water on Fridays'],
+      failed: [],
+    })
+    expect(db.prepare('SELECT name FROM entities').all()).toEqual([{ name: 'Sam' }])
+  })
+
+  it('AC6: the memories tell writes carry the calling token name as their source', async () => {
+    const { db, token, tell } = await server()
+    sentinelExtracts()
+
+    await tell.POST(post('/api/agent/tell', JSON.stringify({ text: 'Sam likes rock climbing. The plants need water on Fridays.' }), token))
+
+    expect(db.prepare('SELECT source FROM memories').all()).toEqual([
+      { source: 'agent-routes test' },
+      { source: 'agent-routes test' },
+    ])
+  })
+
+  it('AC5: with no anthropic_api_key, or no gemini_api_key, it returns 503 naming that key and no key value', async () => {
+    const { db, token, tell } = await server()
+    sentinelExtracts()
+    const body = JSON.stringify({ text: 'Sam likes rock climbing very much.' })
+
+    for (const [missing, other, otherValue] of [
+      ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', GEMINI],
+      ['GEMINI_API_KEY', 'ANTHROPIC_API_KEY', ANTHROPIC],
+    ] as const) {
+      process.env[missing] = ''
+      process.env[other] = otherValue
+
+      const res = await tell.POST(post('/api/agent/tell', body, token))
+
+      expect(res.status, missing).toBe(503)
+      const raw = await res.text()
+      expect(JSON.parse(raw).error).toContain(missing.toLowerCase())
+      expect(JSON.parse(raw).error).toContain('config.json')
+      expect(raw).not.toContain(ANTHROPIC)
+      expect(raw).not.toContain(GEMINI)
+    }
+    expect(ai.create).not.toHaveBeenCalled()
+    expect(db.prepare('SELECT count(*) AS n FROM memories').get()).toEqual({ n: 0 })
   })
 
   it('AC7: without text it returns 400', async () => {

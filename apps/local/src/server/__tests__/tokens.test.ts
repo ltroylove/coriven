@@ -75,6 +75,39 @@ describe('AC4: createToken and requireToken', () => {
   })
 })
 
+describe('AC7 (#82): requireTokenName', () => {
+  it('AC7: returns { name } for a known, unrevoked token and sets last_used_at', async () => {
+    tokens.createToken(db, 'desk')
+    const token = tokens.createToken(db, 'laptop')
+
+    expect(await tokens.requireTokenName(bearer(`Bearer ${token}`))).toEqual({ name: 'laptop' })
+
+    const used = db.prepare('SELECT name, last_used_at AS lastUsedAt FROM agent_tokens ORDER BY rowid').all()
+    expect(used).toEqual([
+      { name: 'desk', lastUsedAt: null },
+      { name: 'laptop', lastUsedAt: expect.any(String) },
+    ])
+  })
+
+  it('AC7: returns the same 401 as requireToken for a missing, malformed, unknown or revoked token', async () => {
+    const token = tokens.createToken(db, 'cli')
+    const revoked = tokens.createToken(db, 'old')
+    tokens.revokeToken(db, 'old')
+    const headers = [undefined, token, 'Bearer cvn_short', `Bearer ${token}x`, `Bearer cvn_${'A'.repeat(43)}`, `Bearer ${revoked}`]
+
+    for (const header of headers) {
+      const expected = (await tokens.requireToken(bearer(header))) as Response
+      const got = await tokens.requireTokenName(bearer(header))
+      expect(got, String(header)).toBeInstanceOf(Response)
+      const res = got as Response
+      expect(res.status).toBe(401)
+      expect(res.headers.get('www-authenticate')).toBe(expected.headers.get('www-authenticate'))
+      expect(await res.json()).toEqual(await expected.json())
+    }
+    expect(db.prepare("SELECT last_used_at FROM agent_tokens WHERE name = 'old'").pluck().get()).toBeNull()
+  })
+})
+
 describe('AC7: listTokens and revokeToken', () => {
   it('AC7: listTokens returns names and times, never a hash', async () => {
     const token = tokens.createToken(db, 'laptop')

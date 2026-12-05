@@ -4,6 +4,7 @@ import { addReminder, createTask, deleteTask, listTasks, removeReminder, snoozeR
 import { addConstraint, listConstraints } from './constraints'
 import { createGoal, createProject, listGoals, setGoalMomentum, updateGoal } from './goals'
 import { updateUserContext, upsertEntity } from './entities'
+import { saveMemory } from './save-memory'
 
 /**
  * The tools `apps/local` runs: each name maps to its definition (unchanged from
@@ -76,6 +77,7 @@ export const TOOLS: Partial<Record<ToolName, LocalTool>> = {
   create_project: tool('create_project', createProject, 'write'),
   upsert_entity: tool('upsert_entity', upsertEntity, 'write'),
   update_user_context: tool('update_user_context', updateUserContext, 'write'),
+  save_memory: tool('save_memory', saveMemory, 'write'),
 }
 
 /** The tool named `name`, or undefined when `apps/local` does not run it. */
