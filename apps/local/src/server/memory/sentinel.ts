@@ -116,20 +116,26 @@ function parseExtraction(value: unknown): Extraction | null {
   const { entities, facts } = value as Record<string, unknown>
   if (!Array.isArray(entities) || !Array.isArray(facts)) return null
 
-  const outEntities: ExtractedEntity[] = []
-  for (const e of entities) {
-    if (typeof e !== 'object' || e === null) continue
-    const { name, type, description } = e as Record<string, unknown>
-    if (typeof name !== 'string' || !name.trim()) continue
-    outEntities.push({
-      name: name.trim(),
-      // A type outside `entities.type`'s CHECK is stored as `thing`.
-      type: typeof type === 'string' && (ENTITY_TYPES as readonly string[]).includes(type) ? (type as EntityType) : 'thing',
-      description: typeof description === 'string' && description.trim() ? description : null,
-    })
-  }
+  const outEntities = entities.map(parseEntity).filter((e): e is ExtractedEntity => e !== null)
   const outFacts = facts.filter((f): f is string => typeof f === 'string' && f.trim() !== '').map(f => f.trim())
   return { entities: outEntities, facts: outFacts }
+}
+
+/** One extracted entity checked, or null when it isn't an object with a non-empty name. */
+function parseEntity(value: unknown): ExtractedEntity | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { name, type, description } = value as Record<string, unknown>
+  if (typeof name !== 'string' || !name.trim()) return null
+  return {
+    name: name.trim(),
+    type: parseEntityType(type),
+    description: typeof description === 'string' && description.trim() ? description : null,
+  }
+}
+
+/** A type outside `entities.type`'s CHECK is stored as `thing`. */
+function parseEntityType(type: unknown): EntityType {
+  return typeof type === 'string' && (ENTITY_TYPES as readonly string[]).includes(type) ? (type as EntityType) : 'thing'
 }
 
 const NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
