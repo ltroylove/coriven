@@ -61,6 +61,22 @@ describe('upsert_entity, through runTool', () => {
     expect(all[0].aliases.sort()).toEqual(['Lakeside', 'The Lakesid', 'The Lakeside'])
   })
 
+  it('AC3: short names need an exact match: "Mia" then "Ava", and "Tim" then "Tom", leave four rows', async () => {
+    const { run, entities } = await server()
+
+    await run('upsert_entity', { name: 'Mia', type: 'person' })
+    await run('upsert_entity', { name: 'Ava', type: 'person' })
+    await run('upsert_entity', { name: 'Tim', type: 'person' })
+    await run('upsert_entity', { name: 'Tom', type: 'person' })
+
+    expect(entities().map(e => [e.name, e.aliases])).toEqual([
+      ['Mia', []],
+      ['Ava', []],
+      ['Tim', []],
+      ['Tom', []],
+    ])
+  })
+
   it('AC3: a type outside the enum is refused and writes nothing', async () => {
     const { runTool, entities } = await server()
     const result = await runTool({ name: 'upsert_entity', input: { name: 'Morgan Tate', type: 'alien' }, source: 'claude-code' })

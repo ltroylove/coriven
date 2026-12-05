@@ -16,8 +16,18 @@ interface EntityRow {
 
 const ENTITY_TYPES = ['person', 'place', 'project', 'thing', 'resource'] as const
 
-/** Names within this many edits of a stored name or alias are the same entity. */
+/** At most this many edits between a name and a stored name or alias make them the same entity. */
 const FUZZY_DISTANCE = 2
+
+/**
+ * Whether `a` and `b` are near enough to be one entity: within `min(2, floor(n / 4))` edits, where
+ * `n` is the shorter one's length. Short names need to match exactly, so "Mia" and "Ava", or "Tim"
+ * and "Tom", stay different people; "Alex Rivra" still matches "Alex Rivera".
+ */
+export function isFuzzyMatch(a: string, b: string): boolean {
+  const allowed = Math.min(FUZZY_DISTANCE, Math.floor(Math.min(a.length, b.length) / 4))
+  return levenshtein(a, b) <= allowed
+}
 
 const NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
@@ -48,7 +58,7 @@ function parseAliases(row: EntityRow): string[] {
   return stringList(parsed)
 }
 
-/** The row named `name` ignoring case, else the first whose name or alias is within two edits. */
+/** The row named `name` ignoring case, else the first whose name or alias is a fuzzy match (`isFuzzyMatch`). */
 function findEntity(db: Database.Database, name: string): EntityRow | undefined {
   const exact = db.prepare('SELECT id, name, aliases FROM entities WHERE name = ? COLLATE NOCASE').get(name) as
     | EntityRow
@@ -59,8 +69,7 @@ function findEntity(db: Database.Database, name: string): EntityRow | undefined 
   const all = db.prepare('SELECT id, name, aliases FROM entities ORDER BY rowid').all() as EntityRow[]
   return all.find(
     e =>
-      levenshtein(e.name.toLowerCase(), wanted) <= FUZZY_DISTANCE ||
-      parseAliases(e).some(a => levenshtein(a.toLowerCase(), wanted) <= FUZZY_DISTANCE),
+      isFuzzyMatch(e.name.toLowerCase(), wanted) || parseAliases(e).some(a => isFuzzyMatch(a.toLowerCase(), wanted)),
   )
 }
 
