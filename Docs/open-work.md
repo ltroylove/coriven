@@ -88,7 +88,6 @@ Each item has a kind, which says who can do it:
 | Id | What | Why |
 |---|---|---|
 | O-1 | Delete the Supabase project | It was paused on 2026-12-04, with the Vercel project already removed and the keys rotated. A-3b works on the operator's PC (2026-12-05), so it can be deleted now. |
-| O-3 | Whether a backup copy leaves the PC, and where | An off-machine copy is a hosted copy (decision 007). Needed before B-3. |
 
 ## Where each item stands
 
@@ -175,7 +174,8 @@ A backup is taken only before a migration until B-3 adds a scheduled one.
 
 ### B-3. A scheduled backup, beside the per-migration one (code)
 
-Where an off-machine copy goes waits on O-3.
+Backups stay on this PC, in `%APPDATA%\coriven\backups\` (operator, 2026-12-05). No copy leaves the
+machine; that is reopened only if the operator asks for an off-machine copy.
 
 ### U-1. The chat, docked on the right (code)
 
