@@ -22,8 +22,8 @@ Local git hooks, versioned so every clone can use them.
 
 The applications, each an npm workspace:
 
-- `apps/local/`: the local-first app being built (ADR-017). Today it holds the store and the
-  service shell: the guards, the tokens, `runTool` with the constraint gate and the audit, the
+- `apps/local/`: the local-first app being built (ADR-017). Today it holds the store, the worker
+  (a daily local backup) and the service shell: the guards, the tokens, `runTool` with the constraint gate and the audit, the
   task, reminder and constraint tools, the agent routes, a health route and a page at `/`.
 - `apps/web/`: the old hosted web app, now the reference only.
 - `apps/tray/`: the desktop tray.
