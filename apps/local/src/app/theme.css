@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+/*
+ * Coriven's design tokens, named by role. This is the one file in apps/local/src that holds raw
+ * colour values (the guard in __tests__/design-tokens.test.ts enforces it); components use the role
+ * utilities the @theme block below defines. The values are a calm, neutral placeholder palette with
+ * one accent, to be replaced by Coriven's own design system.
+ */
+:root {
+  --surface: #ffffff;
+  --surface-raised: #f7f7f8;
+  --surface-sunken: #efeff1;
+
+  --text: #1c1c1f;
+  --text-muted: #5f5f68;
+  --text-inverse: #ffffff;
+
+  --border: #dcdce0;
+  --focus-ring: #3b6fd8;
+
+  --accent: #3b6fd8;
+  --accent-text: #ffffff;
+  --success: #2e7d4f;
+  --warning: #9a6200;
+  --danger: #c2343a;
+
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #161618;
+    --surface-raised: #1f1f22;
+    --surface-sunken: #0f0f11;
+
+    --text: #ececef;
+    --text-muted: #a0a0aa;
+    --text-inverse: #161618;
+
+    --border: #34343a;
+    --focus-ring: #7aa2f0;
+
+    --accent: #7aa2f0;
+    --accent-text: #0f1420;
+    --success: #6cc191;
+    --warning: #e0b050;
+    --danger: #f07a7f;
+  }
+}
+
+/*
+ * The role utilities: bg-surface, bg-surface-raised, bg-surface-sunken, text-text, text-muted,
+ * text-inverse, border-border, ring-focus-ring, bg-accent, text-accent-text, text-success,
+ * text-warning, text-danger, rounded-sm, rounded-md, font-sans and font-mono. `inline` makes each
+ * colour utility read the role variable itself, so the dark-mode redefinitions above apply. The
+ * palette is cleared, so no palette utility such as bg-gray-800 exists. The shape and type tokens
+ * share Tailwind's own names: rounded-sm, rounded-md, font-sans and font-mono already read
+ * var(--radius-sm) and the rest, and the :root above (unlayered) overrides Tailwind's defaults.
+ */
+@theme inline {
+  --color-*: initial;
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-inverse: var(--text-inverse);
+  --color-border: var(--border);
+  --color-focus-ring: var(--focus-ring);
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+}

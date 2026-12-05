@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
+import './theme.css'
 
 export const metadata = { title: 'Coriven' }
 
-/** The root layout: plain markup until the design comes in Phase 5. */
+/** The root layout: the role tokens of `theme.css`, light or dark as the system prefers. */
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body className="bg-surface text-text font-sans antialiased">{children}</body>
     </html>
   )
 }

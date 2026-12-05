@@ -12,30 +12,30 @@ export default async function Page() {
   const at = (iso: string) => formatInTimezone(iso, today.timezone, TIME)
 
   return (
-    <main>
-      <h1>Today</h1>
+    <main className="mx-auto max-w-2xl p-6">
+      <h1 className="mb-6 text-2xl font-semibold text-text">Today</h1>
 
-      <h2>Tasks</h2>
+      <h2 className="mb-2 mt-6 text-lg font-semibold text-text">Tasks</h2>
       {today.tasks.length === 0 ? (
-        <p>No open tasks due today.</p>
+        <p className="text-muted">No open tasks due today.</p>
       ) : (
-        <ul>
+        <ul className="divide-y divide-border rounded-md border border-border bg-surface-raised">
           {today.tasks.map(t => (
-            <li key={t.id}>
-              {t.title} — due <time dateTime={t.due_at}>{at(t.due_at)}</time> — source: {t.source ?? 'unknown'}
+            <li key={t.id} className="px-4 py-2">
+              {t.title} <span className="text-muted">— due <time dateTime={t.due_at}>{at(t.due_at)}</time> — source: {t.source ?? 'unknown'}</span>
             </li>
           ))}
         </ul>
       )}
 
-      <h2>Reminders</h2>
+      <h2 className="mb-2 mt-6 text-lg font-semibold text-text">Reminders</h2>
       {today.reminders.length === 0 ? (
-        <p>No reminders due today.</p>
+        <p className="text-muted">No reminders due today.</p>
       ) : (
-        <ul>
+        <ul className="divide-y divide-border rounded-md border border-border bg-surface-raised">
           {today.reminders.map(r => (
-            <li key={r.id}>
-              {r.title} — at <time dateTime={r.remind_at}>{at(r.remind_at)}</time> — source: {r.source ?? 'unknown'}
+            <li key={r.id} className="px-4 py-2">
+              {r.title} <span className="text-muted">— at <time dateTime={r.remind_at}>{at(r.remind_at)}</time> — source: {r.source ?? 'unknown'}</span>
             </li>
           ))}
         </ul>
