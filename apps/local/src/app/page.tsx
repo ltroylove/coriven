@@ -1,3 +1,4 @@
+import { EmptyState } from '../components/states'
 import { getDb } from '../server/db'
 import { formatInTimezone, loadToday } from '../server/context'
 
@@ -6,10 +7,22 @@ export const dynamic = 'force-dynamic'
 
 const TIME: Omit<Intl.DateTimeFormatOptions, 'timeZone'> = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }
 
-/** `/`: today's open tasks and the reminders due today, each with its time and its source. */
+/**
+ * `/`: today's open tasks and the reminders due today, each with its time and its source; one empty
+ * state when there are neither.
+ */
 export default async function Page() {
   const today = loadToday(await getDb(), new Date())
   const at = (iso: string) => formatInTimezone(iso, today.timezone, TIME)
+
+  if (today.tasks.length === 0 && today.reminders.length === 0) {
+    return (
+      <main className="mx-auto max-w-2xl p-6">
+        <h1 className="mb-6 text-2xl font-semibold text-text">Today</h1>
+        <EmptyState title="Nothing due today" help="No open tasks or reminders are due today." />
+      </main>
+    )
+  }
 
   return (
     <main className="mx-auto max-w-2xl p-6">
