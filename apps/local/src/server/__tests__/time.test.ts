@@ -43,4 +43,10 @@ describe('time.ts: stored UTC to local ISO and back', () => {
       localTimes({ id: 'x', title: '2026-12-05T21:00:00.000Z', due_at: '2026-12-05T21:00:00.000Z', completed_at: null }),
     ).toEqual({ id: 'x', title: '2026-12-05T21:00:00.000Z', due_at: '2026-12-05T15:00:00-06:00', completed_at: null })
   })
+
+  it('AC6: localTimes converts last_activity_at and last_mentioned to local with the offset', () => {
+    expect(
+      localTimes({ last_activity_at: '2026-12-05T21:00:00.000Z', last_mentioned: '2026-07-04T21:00:00.000Z' }),
+    ).toEqual({ last_activity_at: '2026-12-05T15:00:00-06:00', last_mentioned: '2026-07-04T16:00:00-05:00' })
+  })
 })
