@@ -54,22 +54,79 @@ function startSentinel(userText: string): void {
   })
 }
 
+/** The tool result stored for a call the chat was stopped before answering. */
+export const INTERRUPTED_RESULT = 'The chat was stopped before this tool call returned a result.'
+
+/** The client and model, or the `error` event a failure to get them becomes. */
+function openModel(): { client: Anthropic; model: string } | { error: ChatEvent } {
+  try {
+    return { client: anthropic(), model: chatModel() }
+  } catch (err) {
+    const known = err instanceof MissingKeyError || err instanceof ConfigFileError
+    return { error: { type: 'error', message: known ? err.message : 'The chat model is not available.' } }
+  }
+}
+
+/** Streams one model turn's text as `text_delta` events, and returns its final message. */
+async function* streamTurn(
+  client: Anthropic,
+  params: Anthropic.MessageCreateParamsNonStreaming,
+): AsyncGenerator<ChatEvent, Anthropic.Message> {
+  const stream = client.messages.stream(params)
+  for await (const event of stream) {
+    if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+      yield { type: 'text_delta', delta: event.delta.text }
+    }
+  }
+  return stream.finalMessage()
+}
+
+/**
+ * Runs a reply's tool calls in order through `runTool`, yielding each call and its result, and
+ * returns the tool results. The results row is stored even when the generator is stopped partway
+ * (the browser went away): a call not yet answered gets an error result, so the stored assistant
+ * `tool_use` is never left without its `tool_result`.
+ */
+async function* runToolCalls(
+  db: Awaited<ReturnType<typeof getDb>>,
+  content: Anthropic.ContentBlockParam[],
+): AsyncGenerator<ChatEvent, Anthropic.ToolResultBlockParam[]> {
+  const calls = content.filter((b): b is Anthropic.ToolUseBlockParam => b.type === 'tool_use')
+  const results: Anthropic.ToolResultBlockParam[] = []
+  try {
+    for (const block of calls) {
+      const input = (block.input ?? {}) as Record<string, unknown>
+      yield { type: 'tool_use', id: block.id, name: block.name, input }
+      const result = await runTool({ name: block.name, input, source: 'chat' })
+      results.push({
+        type: 'tool_result',
+        tool_use_id: block.id,
+        content: result.content,
+        ...(result.is_error ? { is_error: true } : {}),
+      })
+      yield { type: 'tool_result', tool_use_id: block.id, content: result.content, is_error: result.is_error }
+    }
+  } finally {
+    for (const block of calls.slice(results.length)) {
+      results.push({ type: 'tool_result', tool_use_id: block.id, content: INTERRUPTED_RESULT, is_error: true })
+    }
+    if (results.length > 0) appendMessage(db, 'user', results)
+  }
+  return results
+}
+
 /**
  * Runs one message of the chat: stores it, asks the model, runs its tool calls in order, stores the
  * replies and tool results, and yields the events the screen shows. It never throws: a failure is an
  * `error` event. A missing key's message names the key and `config.json`, never a value.
  */
 export async function* runChat(userText: string, now: () => Date = () => new Date()): AsyncGenerator<ChatEvent> {
-  let client: Anthropic
-  let model: string
-  try {
-    client = anthropic()
-    model = chatModel()
-  } catch (err) {
-    const known = err instanceof MissingKeyError || err instanceof ConfigFileError
-    yield { type: 'error', message: known ? err.message : 'The chat model is not available.' }
+  const opened = openModel()
+  if ('error' in opened) {
+    yield opened.error
     return
   }
+  const { client, model } = opened
 
   try {
     const db = await getDb()
@@ -80,17 +137,14 @@ export async function* runChat(userText: string, now: () => Date = () => new Dat
     const tools = chatTools()
 
     for (let turn = 0; turn < MAX_TURNS; turn++) {
-      const stream = client.messages.stream({ model, max_tokens: MAX_TOKENS, system, messages, tools })
-      for await (const event of stream) {
-        if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-          yield { type: 'text_delta', delta: event.delta.text }
-        }
-      }
-      const reply = await stream.finalMessage()
+      const reply = yield* streamTurn(client, { model, max_tokens: MAX_TOKENS, system, messages, tools })
 
+      // An empty reply is not stored: the API refuses an assistant message with no content.
       const content = keptBlocks(reply.content)
-      appendMessage(db, 'assistant', content)
-      messages.push({ role: 'assistant', content })
+      if (content.length > 0) {
+        appendMessage(db, 'assistant', content)
+        messages.push({ role: 'assistant', content })
+      }
 
       if (reply.stop_reason !== 'tool_use') {
         startSentinel(userText)
@@ -98,22 +152,8 @@ export async function* runChat(userText: string, now: () => Date = () => new Dat
         return
       }
 
-      const results: Anthropic.ToolResultBlockParam[] = []
-      for (const block of content) {
-        if (block.type !== 'tool_use') continue
-        const input = (block.input ?? {}) as Record<string, unknown>
-        yield { type: 'tool_use', id: block.id, name: block.name, input }
-        const result = await runTool({ name: block.name, input, source: 'chat' })
-        yield { type: 'tool_result', tool_use_id: block.id, content: result.content, is_error: result.is_error }
-        results.push({
-          type: 'tool_result',
-          tool_use_id: block.id,
-          content: result.content,
-          ...(result.is_error ? { is_error: true } : {}),
-        })
-      }
-      appendMessage(db, 'user', results)
-      messages.push({ role: 'user', content: results })
+      const results = yield* runToolCalls(db, content)
+      if (results.length > 0) messages.push({ role: 'user', content: results })
     }
 
     startSentinel(userText)

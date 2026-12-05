@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
+import { fakeModel, say } from './chat-model'
 import { IN_MEMORY, withServerDbEnv } from './db-env'
 
 /** The chat model, mocked: no network and no live AI. Each request is copied as it is made. */
@@ -34,26 +35,7 @@ afterEach(() => {
   else process.env.PORT = savedPort
 })
 
-type Block = { type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
-interface Reply { content: Block[]; stop_reason: 'end_turn' | 'tool_use' }
-
-function modelReplies(...replies: Reply[]): void {
-  let i = 0
-  mock.stream.mockImplementation((params: (typeof mock.requests)[number]) => {
-    mock.requests.push(structuredClone(params))
-    const reply = replies[Math.min(i++, replies.length - 1)]
-    return {
-      async *[Symbol.asyncIterator]() {
-        for (const block of reply.content) {
-          if (block.type === 'text') yield { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: block.text } }
-        }
-      },
-      finalMessage: async () => ({ role: 'assistant', content: reply.content, stop_reason: reply.stop_reason }),
-    }
-  })
-}
-
-const say = (text: string): Reply => ({ content: [{ type: 'text', text }], stop_reason: 'end_turn' })
+const modelReplies = fakeModel(mock.stream, mock.requests)
 
 async function server() {
   const { getDb } = await import('../db')

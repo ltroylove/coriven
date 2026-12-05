@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
+import { call, fakeModel, say } from './chat-model'
 import { withConfigFileEnv } from './config-env'
 import { IN_MEMORY, withServerDbEnv } from './db-env'
 
@@ -28,35 +29,7 @@ vi.mock('../memory/sentinel', () => ({ runSentinel: mock.sentinel }))
 withServerDbEnv(() => IN_MEMORY)
 const config = withConfigFileEnv('coriven-chat-engine-')
 
-type Block = { type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
-interface Reply { content: Block[]; stop_reason: 'end_turn' | 'tool_use' }
-
-/** A faked `messages.stream`: one text delta per text block, then the reply as its final message. */
-function fakeStream(reply: Reply) {
-  return {
-    async *[Symbol.asyncIterator]() {
-      for (const block of reply.content) {
-        if (block.type === 'text') yield { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: block.text } }
-      }
-    },
-    finalMessage: async () => ({ role: 'assistant', content: reply.content, stop_reason: reply.stop_reason }),
-  }
-}
-
-/** The model answers with `replies` in turn; the last one repeats. */
-function modelReplies(...replies: Reply[]): void {
-  let i = 0
-  mock.stream.mockImplementation((params: (typeof mock.requests)[number]) => {
-    mock.requests.push(structuredClone(params))
-    return fakeStream(replies[Math.min(i++, replies.length - 1)])
-  })
-}
-
-const say = (...texts: string[]): Reply => ({ content: texts.map(text => ({ type: 'text', text })), stop_reason: 'end_turn' })
-const call = (id: string, name: string, input: Record<string, unknown>): Reply => ({
-  content: [{ type: 'tool_use', id, name, input }],
-  stop_reason: 'tool_use',
-})
+const modelReplies = fakeModel(mock.stream, mock.requests)
 
 let db: Database.Database
 let engine: typeof import('../chat/engine')
@@ -185,6 +158,58 @@ describe('runChat', () => {
     expect(stored()).toEqual(okStored)
     expect(errors).toHaveBeenCalledWith(expect.stringContaining('chat_sentinel_error'))
     errors.mockRestore()
+  })
+
+  it('a chat stopped right after its first tool_use event stores an error tool_result, so the next history is valid', async () => {
+    modelReplies(call('tu_1', 'list_tasks', {}))
+    const events = engine.runChat('What is on my list?')
+    expect((await events.next()).value).toMatchObject({ type: 'tool_use', id: 'tu_1' })
+    await events.return(undefined)
+
+    modelReplies(say('Here it is.'))
+    mock.requests.length = 0
+    await collect('Try again')
+
+    expect(mock.requests[0].messages).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'What is on my list?' }] },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'tu_1', name: 'list_tasks', input: {} }] },
+      {
+        role: 'user',
+        content: [
+          { type: 'tool_result', tool_use_id: 'tu_1', content: engine.INTERRUPTED_RESULT, is_error: true },
+          { type: 'text', text: 'Try again' },
+        ],
+      },
+    ])
+  })
+
+  it('a reply with empty content is not stored, and the next history holds no empty message', async () => {
+    modelReplies({ content: [], stop_reason: 'end_turn' })
+    expect(await collect('Hello')).toEqual([{ type: 'done' }])
+    expect(stored()).toEqual([{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }])
+
+    modelReplies(say('Hi'))
+    mock.requests.length = 0
+    await collect('Are you there?')
+
+    expect(mock.requests[0].messages).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'Hello' }, { type: 'text', text: 'Are you there?' }] },
+    ])
+  })
+
+  it('a reply cut off by max_tokens in a tool_use block does not send that unanswered tool_use next time', async () => {
+    modelReplies({ content: [{ type: 'text', text: 'Let me check' }, { type: 'tool_use', id: 'tu_cut', name: 'list_tasks', input: {} }], stop_reason: 'max_tokens' })
+    await collect('What is due?')
+
+    modelReplies(say('Done.'))
+    mock.requests.length = 0
+    await collect('Go on')
+
+    expect(mock.requests[0].messages).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'What is due?' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'Let me check' }] },
+      { role: 'user', content: [{ type: 'text', text: 'Go on' }] },
+    ])
   })
 
   it('AC9: with no Anthropic key, runChat yields an error naming anthropic_api_key and config.json, and holding no key', async () => {
