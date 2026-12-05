@@ -38,10 +38,16 @@ interface ReminderRow {
 
 const NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
-/** An ISO-8601 UTC time from what the caller gave, or an error naming the field. */
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
+
+/**
+ * An ISO-8601 UTC time from what the caller gave, or an error naming the field. A date with no
+ * time (`2026-06-20`) is local midnight, not UTC midnight as `Date.parse` would read it.
+ */
 function toUtc(value: unknown, field: string): string {
-  const ms = Date.parse(String(value))
-  if (Number.isNaN(ms)) throw new Error(`${field} is not a valid date: ${String(value)}`)
+  const text = String(value)
+  const ms = Date.parse(DATE_ONLY.test(text) ? `${text}T00:00:00` : text)
+  if (Number.isNaN(ms)) throw new Error(`${field} is not a valid date: ${text}`)
   return new Date(ms).toISOString()
 }
 

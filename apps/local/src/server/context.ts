@@ -42,6 +42,7 @@ export interface TodayTask {
 export interface TodayReminder {
   id: string
   task_id: string
+  /** When it fires: `snoozed_until` when it was snoozed, otherwise `remind_at`. */
   remind_at: string
   title: string
   source: string | null
@@ -115,10 +116,12 @@ export function loadToday(db: Database.Database, now: Date, timezone = localTime
     .all(end) as TodayTask[]
   const reminders = db
     .prepare(
-      `SELECT r.id, r.task_id, r.remind_at, t.title, t.source FROM task_reminders r
+      `SELECT r.id, r.task_id, COALESCE(r.snoozed_until, r.remind_at) AS remind_at, t.title, t.source
+       FROM task_reminders r
        JOIN tasks t ON t.id = r.task_id
-       WHERE r.remind_at >= ? AND r.remind_at < ? AND t.status NOT IN ('done', 'cancelled')
-       ORDER BY r.remind_at, r.rowid`,
+       WHERE COALESCE(r.snoozed_until, r.remind_at) >= ? AND COALESCE(r.snoozed_until, r.remind_at) < ?
+         AND t.status NOT IN ('done', 'cancelled')
+       ORDER BY COALESCE(r.snoozed_until, r.remind_at), r.rowid`,
     )
     .all(start, end) as TodayReminder[]
   return { timezone, start, end, tasks, reminders }

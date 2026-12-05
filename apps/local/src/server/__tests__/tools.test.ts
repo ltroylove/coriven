@@ -32,6 +32,22 @@ describe('the task handlers, through runTool', () => {
     expect(db.prepare('SELECT title, status FROM tasks WHERE id = ?').get(id)).toEqual({ title: 'Water the ferns', status: 'done' })
   })
 
+  it('AC9: a date-only due_at is local midnight, on create_task and update_task', async () => {
+    const { run } = await server()
+    const tz = process.env.TZ
+    process.env.TZ = 'America/Chicago' // a zone behind UTC, so UTC midnight would be the day before
+    try {
+      const created = JSON.parse(await run('create_task', { title: 'Water the plants', due_at: '2026-06-20' }))
+      expect(created.due_at).toBe('2026-06-20T05:00:00.000Z')
+
+      const updated = JSON.parse(await run('update_task', { id: created.id, due_at: '2026-06-21' }))
+      expect(updated.due_at).toBe('2026-06-21T05:00:00.000Z')
+    } finally {
+      if (tz === undefined) delete process.env.TZ
+      else process.env.TZ = tz
+    }
+  })
+
   it('AC9: update_task on an unknown id is an error, not a silent success', async () => {
     const { runTool } = await server()
     const result = await runTool({ name: 'update_task', input: { id: 'no-such-task', title: 'x' }, source: 'claude-code' })
@@ -93,6 +109,20 @@ describe('the reminder handlers, through runTool', () => {
       { tool_name: 'add_reminder', outcome: 'executed', source: 'claude-code' },
       { tool_name: 'snooze_reminder', outcome: 'executed', source: 'claude-code' },
       { tool_name: 'remove_reminder', outcome: 'executed', source: 'claude-code' },
+    ])
+  })
+
+  it("AC10: a reminder snoozed past midnight is on the next day's overview, at its snoozed time", async () => {
+    const { db, createTask } = await server()
+    const { loadToday } = await import('../context')
+    const { id: taskId } = await createTask('Water the plants')
+    db.prepare('INSERT INTO task_reminders (id, task_id, remind_at, snoozed_until) VALUES (?, ?, ?, ?)').run(
+      'r1', taskId, '2030-01-04T23:50:00.000Z', '2030-01-05T00:20:00.000Z',
+    )
+
+    expect(loadToday(db, new Date('2030-01-04T12:00:00.000Z'), 'UTC').reminders).toEqual([])
+    expect(loadToday(db, new Date('2030-01-05T12:00:00.000Z'), 'UTC').reminders).toEqual([
+      expect.objectContaining({ id: 'r1', remind_at: '2030-01-05T00:20:00.000Z' }),
     ])
   })
 
