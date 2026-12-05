@@ -620,6 +620,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "keyring",
+ "keyring-core",
  "png 0.17.16",
  "reqwest 0.12.28",
  "serde",
@@ -630,6 +631,7 @@ dependencies = [
  "tauri-plugin-notification",
  "tauri-plugin-opener",
  "tokio",
+ "windows-native-keyring-store",
 ]
 
 [[package]]
