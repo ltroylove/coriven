@@ -14,6 +14,7 @@ import {
   REPEATS,
   type Io,
 } from './commands'
+import { mcp } from './mcp'
 
 export type { Io } from './commands'
 export { HOOK_TIMEOUT_MS } from './commands'
@@ -40,7 +41,7 @@ export function helpText(io?: Io): string {
     '  recall "<query>" [--limit n]',
     '                            Search what Coriven remembers.',
     '  token set [--url <base>]  Store the token, read from stdin, and optionally the base URL.',
-    '  mcp                       The MCP server (not yet available).',
+    "  mcp                       Run Coriven's MCP server over stdio, for Claude Code.",
     '',
     'Times are ISO 8601. A time with no offset (2026-12-05T15:00) is read as local time.',
     '',
@@ -81,9 +82,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       if (rest[0] === 'set') return tokenSet(rest.slice(1), io)
       break
     case 'mcp':
-      // The MCP server is L-2 (#54).
-      io.stderr.write('coriven: mcp is not yet available\n')
-      return 1
+      return mcp(rest, io)
   }
   // The arguments are not echoed: a mistyped command may hold a pasted token.
   io.stderr.write('coriven: unknown command; run coriven --help\n')
