@@ -40,14 +40,15 @@ the **store** (a SQLite database through `better-sqlite3`, with `sqlite-vec` pin
 `0.1.9`) and the **service shell**: a Next.js 15 App Router app on `127.0.0.1` with the Host and
 Origin guards, the `cvn_` tokens, `runTool` (the constraint gate and the audit), the task, reminder
 and constraint tools, the agent routes, the tray's routes, `GET /api/health` and a plain page at
-`/`. `dev:local` is not built yet (`Docs/open-work.md` A-4), and there is no scheduler process. It depends on
+`/`, and `dev:local`, which runs it on 3200 against a throwaway database. There is no scheduler process. It depends on
 `@personal-assistant/types` for the tool definitions. `next.config.ts` lists `better-sqlite3` and `sqlite-vec` in
 `serverExternalPackages`, so the native addon is never bundled; `eslint.config.mjs` is `apps/web`'s
 FlatCompat config.
 
 Its scripts: `dev` (`next dev --turbopack -H 127.0.0.1 -p 3201`), `build` (`next build`), `start`
 (`next start -H 127.0.0.1 -p 3202`), `lint` (`next lint` over `src` and `scripts`), `typecheck`
-(`tsc --noEmit`, `src` and `scripts`), `test` (`vitest run`, `node` environment), and
+(`tsc --noEmit`, `src` and `scripts`), `test` (`vitest run`, `node` environment),
+`dev:local` (`tsx scripts/dev-local.ts`, which the root `npm run dev:local` runs), and
 `token:create`, `token:revoke` and `token:list` (`tsx scripts/token.ts`).
 
 | Path | What it holds |
@@ -68,6 +69,9 @@ Its scripts: `dev` (`next dev --turbopack -H 127.0.0.1 -p 3201`), `build` (`next
 | `src/app/api/health/route.ts` | `GET /api/health`, Node runtime, no token: `{ ok: true, sqlite, vec }` from `select sqlite_version(), vec_version()`. |
 | `src/server/__tests__/` | `guards` (the functions and `middleware`), `tokens`, `db` (a temp file, with the default paths mocked to throw), `health`, `run-tool` (the gate, the audit row and the source), `tools` (each ported handler through `runTool`), `agent-routes` (the three routes, with and without a token), `reminders` (the due query with a fixed clock) and `tray-routes` (the due and snooze routes, with and without a token, and the snooze's audit rows), on throwaway databases only. `db-env.ts` points each test at its own database. |
 | `scripts/token.ts` | The token commands, on `src/server/db.ts`'s database: `create <name>` prints the token once, `revoke <id or name>`, `list`. |
+| `scripts/dev-local.ts` | `npm run dev:local`. Makes `coriven-dev-local-<timestamp>.db` and a backup folder under `os.tmpdir()` (`tempPaths`), refuses to start when either is the owner's (`isOwnersPath`: inside `%APPDATA%\coriven\` in any letter case on Windows, `~/.config/coriven/`, or the folders of `defaultDatabasePath()` and `defaultBackupDir()`; strings only), migrates and seeds through `getDb()` with `CORIVEN_DB_PATH` and `CORIVEN_BACKUP_DIR` set, prints the `dev-local` token, and runs `next dev --turbopack -H 127.0.0.1 -p 3200` with `buildDevEnv`'s environment: the temp paths, and `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` set to `""`. On `SIGINT`, `SIGTERM` or the server's exit it deletes the database, its `-wal` and `-shm` files and the backup folder. Starts only when run directly; the tests import its pure parts. |
+| `scripts/seed.ts` | `seed(db, now)`: the made-up data `dev:local` starts with, in one transaction. Tasks in every status, due today in the PC's time zone so `/` shows them; two reminders due within the hour and one snoozed eight hours past `now`; one unlocked and one locked constraint; a `dev-local` token, whose value it returns. |
+| `scripts/__tests__/` | `dev-local.test.ts`: the path check (strings only), the built environment, the seed on a temp database (through `loadDueReminders` and `verifyToken`), and the root `dev:local` and `test` scripts. |
 | `src/db/open.ts` | `openDatabase(path)`: opens the file (or `:memory:`) with WAL, `foreign_keys`, `busy_timeout`, a 64 MiB `cache_size` and `mmap_size`, and loads sqlite-vec through `vectors.ts`'s `loadVectorExtension(db)`. `defaultDatabasePath()` is `%APPDATA%\coriven\coriven.db` on Windows (`~/.config/coriven/coriven.db` elsewhere), and `defaultBackupDir()` is the `backups` folder beside it. Neither reads the disk. |
 | `src/db/migrate.ts` | `migrate(db, { dir, backupDir })`, async: applies the numbered `NNNN_*.sql` files in `dir` in order, each in its own transaction, and records each in `schema_migrations` (version, name, applied_at). A file already recorded never runs again. Before the first pending migration, a file-backed database with tables is copied with `db.backup()` to `backupDir/coriven-<UTC timestamp>-before-<version>.db`. A failing migration rolls back and throws an error naming its file. |
 | `src/db/vectors.ts` | The only code that calls sqlite-vec (ADR-017). `loadVectorExtension(db)` loads the extension into a connection. `toBlob(v, dims = 1536)` rejects a wrong length, a non-finite value or a zero norm, normalises to unit length and returns a float32 `Buffer`; `fromBlob` reads one back. `search(db, { table, column, query, k, where?, params?, engine? })` returns `{ id, distance }[]` by ascending cosine distance, with `vec_distance_cosine`, or ranked by `1 - dot` in JavaScript with `engine: 'js'`. Table and column names must be plain identifiers; `where` is SQL written in code, its values passed in `params`. |
@@ -76,7 +80,7 @@ Its scripts: `dev` (`next dev --turbopack -H 127.0.0.1 -p 3201`), `build` (`next
 | `migrations/0001_initial.sql` | The first schema, `STRICT` tables with no `user_id`: `tasks` (with `source`), `task_reminders` (cascading on its task, ADR-004), `constraints` (what `evaluateConstraint` reads: `rule`, `rationale`, `scope`, `locked`), `audit_log` (JSON `input`, `source`) and `agent_tokens` (only a hash, ADR-016). Ids are `TEXT`, times ISO-8601 UTC `TEXT`, booleans 0/1, and `apps/web`'s enums and `WRITE_SOURCES` become `CHECK`s. |
 
 - **Depends on:** `@personal-assistant/types`, `better-sqlite3`, `sqlite-vec`, `next`, `react`,
-  `react-dom`; `tsx` for the token commands.
+  `react-dom`; `tsx` for the token commands and `dev:local`.
 - **Used by:** the store (`src/db/`) by `src/server/db.ts`, which every route, the page,
   `requireToken`, `runTool` and `scripts/token.ts` use. The CLI and the MCP server (`packages/cli`)
   call the agent routes over HTTP. The tray polls `GET /api/tasks/due` and posts its snoozes to
@@ -231,29 +235,11 @@ logic in `apps/web/src/`, imported by relative path. `scripts/local/` has its ow
 
 ## `scripts/local/`
 
-Running the web app against the local Supabase stack. Plain Node ES modules (`.mjs`), no
-TypeScript; `npm test` runs their tests with `node --test "scripts/local/*.test.mjs"`.
+Plain Node tests (`.mjs`), run by the root `npm test` with `node --test "scripts/local/*.test.mjs"`.
 
-- `local-env.mjs`: the rules, as pure functions with no I/O. `parseStatusEnv` reads `API_URL`,
-  `ANON_KEY` and `SERVICE_ROLE_KEY` from `npx supabase status -o env`; `assertLocalUrl` throws
-  unless the hostname is exactly `127.0.0.1` or `localhost`; `BLANKED_VARS` lists the live or paid
-  credentials; `buildLocalEnv` copies an env, points the three Supabase variables at the stack,
-  sets every blanked name to `""` (so `.env.local` cannot fill it in), and sets `PORT` and
-  `NEXT_PUBLIC_APP_URL` to `LOCAL_PORT`, 3200.
-- `dev-local.mjs` (`npm run dev:local`): reads the status (`readLocalStatus`), builds the env, and
-  runs `next dev --turbopack -p 3200` in `apps/web`; exits non-zero if the stack is down or not
-  local.
-- `test-users.mjs`: `TEST_USERS`, the made-up `@example.test` accounts with a local-only password,
-  and `usersToCreate`, which leaves out emails that already exist.
-- `seed-test-users.mjs` (`npm run db:local:users`): lists the stack's users through the auth admin
-  API (`/auth/v1/admin/users`, service-role key) and creates the missing test accounts, confirmed.
-  Idempotent; refuses a non-local URL.
-- `*.test.mjs`: the rules (`local-env.test.mjs`), the accounts (`test-users.test.mjs`), and the
-  ports and start command in `package.json`, `apps/web/package.json`, `supabase/config.toml` and
-  `.doctrine/manifest.json` (`config-values.test.mjs`).
-- **Depends on:** the Supabase CLI (`supabase` in `apps/web`'s dev dependencies, through `npx`),
-  Next in `apps/web`.
-- **Used by:** the operator, and Doctrine Developer's start command (`commands.start`).
+- `tray-local.test.mjs`: the tray's checks as text (see `apps/tray/`).
+- **Depends on:** nothing but Node.
+- **Used by:** the root `npm test`. `npm run dev:local` is `apps/local/scripts/dev-local.ts`.
 
 ## `supabase/`
 
@@ -262,7 +248,8 @@ The Supabase project definition for the local stack.
 - `config.toml`: `project_id = "coriven"`, Postgres 17, local ports 54420–54429 (API 54421, DB
   54422, Studio 54423, the `[local_smtp]` email-testing server 54424, analytics 54427, pooler
   54429, shadow DB 54420, the edge runtime inspector 54428). Auth `site_url` and the redirect URL
-  are `http://127.0.0.1:3200`, where `npm run dev:local` serves.
+  are `http://127.0.0.1:3200`, the test slot; `npm run dev:local` serves `apps/local` there, not
+  `apps/web`.
 - `config.toml` enables seeding on `db reset`, but no seed file is tracked.
 - **Used by:** `npx supabase start` / `db reset` locally. Production is a linked project the
   operator manages; only the operator runs `npx supabase db push`.

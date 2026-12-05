@@ -92,8 +92,8 @@ Each item has a kind, which says who can do it:
 
 ## Where each item stands
 
-1. **The first slice (A-1 to A-4)** next: "remind me", end to end, on the new app. A-1, A-2a, A-2b and A-3a are done, and so is A-3b's code. A-3b's
-   check on the operator's PC (a reminder made through `create_task` fires in the tray) is still to do. A-4 is next.
+1. **The first slice (A-1 to A-4)**: "remind me", end to end, on the new app. A-1, A-2a, A-2b, A-3a and A-4 are done, and so is A-3b's code. A-3b's
+   check on the operator's PC (a reminder made through `create_task` fires in the tray) is still to do.
    Nothing else is built until it works on the operator's PC.
 2. **Memory (M-1 to M-3)** after the slice.
 3. **The Claude Code setup (L-3 to L-5)**: the operator's, after A-3b. The memory split (L-4) waits
@@ -107,21 +107,6 @@ Goal: "remind me Friday at 3pm to water the plants", said through the CLI or Cla
 task and its reminder in `apps/local`, shows on a page with its source, and fires in the tray. A
 locked constraint blocks it. The data is one file outside the repository, and a backup of it
 restores.
-
-### A-4. `dev:local` for `apps/local` (code)
-
-- **What:** `npm run dev:local` runs `apps/local` on **3200** against a throwaway database file
-  under the OS temp folder.
-  - The database is created fresh and seeded with made-up tasks, reminders and a token.
-  - The Anthropic and Gemini keys are blanked, so there are no live AI calls.
-  - It never opens `%APPDATA%\coriven\`.
-  - It replaces the Supabase-based `dev:local` from #57, whose scripts move under `apps/web`'s
-    reference or are deleted.
-  - `.doctrine/manifest.json` `start` stays `npm run dev:local`.
-- **Why:** Developer and Tester need the app running where a mistake costs nothing.
-- **Rests on:** plan, Phase 2 item 4.
-- **Done when:** a test shows `dev:local` refuses a database path inside `%APPDATA%\coriven\`, and
-  the page on 3200 shows the seeded tasks; its check uses the due route.
 
 ## Phase 3: memory (coarse)
 
