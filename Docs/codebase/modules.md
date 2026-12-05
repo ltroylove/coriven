@@ -23,7 +23,8 @@ Local git hooks, versioned so every clone can use them.
 The applications, each an npm workspace:
 
 - `apps/local/`: the local-first app being built (ADR-017). Today it holds the store and the
-  service shell: the guards, the tokens and a health route.
+  service shell: the guards, the tokens, `runTool` with the constraint gate and the audit, the
+  task, reminder and constraint tools, the agent routes, a health route and a page at `/`.
 - `apps/web/`: the old hosted web app, now the reference only.
 - `apps/tray/`: the desktop tray.
 
@@ -37,8 +38,10 @@ root `vitest.config.ts` include `apps/local`.
 The local-first, single-user app (ADR-017), workspace name `@personal-assistant/local`, ESM. It is
 the **store** (a SQLite database through `better-sqlite3`, with `sqlite-vec` pinned to exactly
 `0.1.9`) and the **service shell**: a Next.js 15 App Router app on `127.0.0.1` with the Host and
-Origin guards, the `cvn_` tokens and `GET /api/health`. There is no tool, agent route or page yet
-(`Docs/open-work.md` A-2b to A-4). `next.config.ts` lists `better-sqlite3` and `sqlite-vec` in
+Origin guards, the `cvn_` tokens, `runTool` (the constraint gate and the audit), the task, reminder
+and constraint tools, the agent routes, `GET /api/health` and a plain page at `/`. The tray's
+routes and `dev:local` are not built yet (`Docs/open-work.md` A-3a to A-4). It depends on
+`@personal-assistant/types` for the tool definitions. `next.config.ts` lists `better-sqlite3` and `sqlite-vec` in
 `serverExternalPackages`, so the native addon is never bundled; `eslint.config.mjs` is `apps/web`'s
 FlatCompat config.
 
@@ -53,8 +56,15 @@ Its scripts: `dev` (`next dev --turbopack -H 127.0.0.1 -p 3201`), `build` (`next
 | `src/server/guards.ts` | `checkHost(host, port)`: true only for `127.0.0.1:<port>` or `localhost:<port>` (against DNS rebinding); a missing `Host` or an unknown port is refused. `checkOrigin(origin, port)`: true for no `Origin` (the CLI and the tray send none) or `http://127.0.0.1:<port>` / `http://localhost:<port>`. `guardRequest(headers, port)` returns a plain 403, or null. No response carries an `Access-Control-Allow-*` header. |
 | `src/server/db.ts` | The server's one connection per process. `getDb()` memoises a promise, so concurrent first callers share one `openDatabase` and one `migrate`. The path is `CORIVEN_DB_PATH` or `defaultDatabasePath()`; the backup folder `CORIVEN_BACKUP_DIR` or `defaultBackupDir()`. `migrationsDir()` finds `migrations/` from the working directory (`apps/local`, or the repository root under vitest), since `import.meta.url` is not the source file once bundled. `closeDb()` closes it, for scripts and tests. Every route and script uses this module. |
 | `src/server/tokens.ts` | Tokens for every client but the browser page (ADR-016, no `user_id`), copied from `apps/web/src/lib/agent/token.ts`. `createToken(db, name)` returns `cvn_` plus 32 random bytes in base64url and stores only the SHA-256 hex in `agent_tokens`. `revokeToken(db, idOrName)` revokes by id, or else every unrevoked token with that name, and returns the count. `listTokens(db)` returns id, name and times, never a hash. `requireToken(request)` reads `Authorization: Bearer cvn_…` and returns null for a known, unrevoked token (setting `last_used_at`), or a 401. |
+| `src/server/constraints.ts` | The constraint gate's halves (ADR-007). `loadConstraints(db)` reads every `constraints` row, `locked` as a boolean. `evaluateConstraint(toolName, input, constraints)` is a copy of `apps/web`'s evaluator without `user_id`: locked first, then the oldest; a scope of `all` or one found in the tool name or input applies; it matches when a word of the rule longer than three letters appears in the tool name or the lower-cased JSON input. |
+| `src/server/run-tool.ts` | `runTool({ name, input, source })`, shaped like `apps/web`'s without the user: loads the constraints (fail-open), returns `is_error` with "Action blocked by constraint: …" on a locked match without running the handler, prefixes "Note: this action may relate to a standing constraint …" on an unlocked one, turns a thrown handler error into `is_error`, and for a write tool writes one `audit_log` row (`tool_name`, JSON `input`, `outcome` `executed`/`failed`/`blocked`, `source`). Returns `{ content, is_error }`. |
+| `src/server/tools/` | `index.ts`: `TOOLS` maps each name `apps/local` runs to its definition (unchanged from `@personal-assistant/types`'s `TOOL_DEFINITIONS`), its handler and its access (read or write, as `apps/web`'s `TOOL_ACCESS`); `getTool(name)`; `ToolCallSource` (the migration's `source` values). `tasks.ts`: `create_task` (sets `tasks.source`, writes its reminders in one transaction), `update_task`, `list_tasks`, `delete_task`, `add_reminder`, `remove_reminder`, `snooze_reminder`; the tool's `description` is the `notes` column, recurrence is not stored, and times are stored as ISO-8601 UTC (a date with no time is local midnight). `constraints.ts`: `add_constraint` (a rationale is required) and `list_constraints`. The registry's other tools are not in the map. |
+| `src/server/context.ts` | Today in the PC's time zone: `loadToday(db, now)` returns the open tasks due by the end of today (overdue included) and the reminders due today whose task is open (by `snoozed_until` when snoozed, else `remind_at`), with ids and the task's `source`, for the page. `loadAgentContext` and `renderAgentContext` give `apps/web`'s session-start summary as text and JSON, capped at `AGENT_CONTEXT_MAX_CHARS` (6000); goals, people and facts are empty until M-1 to M-3. |
+| `src/server/json-body.ts` | `readJsonObject(request)`: the body as a JSON object, or the 400 "Body must be a JSON object" that both `POST` agent routes return for an array, a string, invalid JSON or no body. |
+| `src/app/api/agent/` | The agent routes, each behind `requireToken`, keeping `apps/web`'s contract: `tools/[name]/route.ts` (`POST`: 404 for a tool not in the map, 400 for a body that is not a JSON object, else a 200 `{ content, is_error }` from `runTool` with `source: 'claude-code'`), `tell/route.ts` (`POST`: 400 without a non-empty `text`, else `{ entities: [], facts: [], failed: [] }` until M-2) and `context/route.ts` (`GET`: text, or JSON with `?format=json`). |
+| `src/app/layout.tsx`, `src/app/page.tsx` | The root layout, and `/`: a dynamic server component listing today's open tasks and due reminders through `loadToday`, each with its time and source. Plain markup until Phase 5. |
 | `src/app/api/health/route.ts` | `GET /api/health`, Node runtime, no token: `{ ok: true, sqlite, vec }` from `select sqlite_version(), vec_version()`. |
-| `src/server/__tests__/` | `guards` (AC1–AC3, the functions and `middleware`), `tokens` (AC4, AC7), `db` (AC5, a temp file, with the default paths mocked to throw) and `health` (AC6), on throwaway databases only. |
+| `src/server/__tests__/` | `guards` (the functions and `middleware`), `tokens`, `db` (a temp file, with the default paths mocked to throw), `health`, `run-tool` (the gate, the audit row and the source), `tools` (each ported handler through `runTool`) and `agent-routes` (the three routes, with and without a token), on throwaway databases only. `db-env.ts` points each test at its own database. |
 | `scripts/token.ts` | The token commands, on `src/server/db.ts`'s database: `create <name>` prints the token once, `revoke <id or name>`, `list`. |
 | `src/db/open.ts` | `openDatabase(path)`: opens the file (or `:memory:`) with WAL, `foreign_keys`, `busy_timeout`, a 64 MiB `cache_size` and `mmap_size`, and loads sqlite-vec through `vectors.ts`'s `loadVectorExtension(db)`. `defaultDatabasePath()` is `%APPDATA%\coriven\coriven.db` on Windows (`~/.config/coriven/coriven.db` elsewhere), and `defaultBackupDir()` is the `backups` folder beside it. Neither reads the disk. |
 | `src/db/migrate.ts` | `migrate(db, { dir, backupDir })`, async: applies the numbered `NNNN_*.sql` files in `dir` in order, each in its own transaction, and records each in `schema_migrations` (version, name, applied_at). A file already recorded never runs again. Before the first pending migration, a file-backed database with tables is copied with `db.backup()` to `backupDir/coriven-<UTC timestamp>-before-<version>.db`. A failing migration rolls back and throws an error naming its file. |
@@ -63,11 +73,11 @@ Its scripts: `dev` (`next dev --turbopack -H 127.0.0.1 -p 3201`), `build` (`next
 | `src/db/__tests__/` | Tests on throwaway databases only (`:memory:` or files under the OS temp folder): `open`, `migrate` (backup and restore, rollback, from migrations written to a temp folder), `schema` (the checks and the reminder cascade), `vectors` (the `toBlob` guards; sqlite-vec and JavaScript search agreeing). |
 | `migrations/0001_initial.sql` | The first schema, `STRICT` tables with no `user_id`: `tasks` (with `source`), `task_reminders` (cascading on its task, ADR-004), `constraints` (what `evaluateConstraint` reads: `rule`, `rationale`, `scope`, `locked`), `audit_log` (JSON `input`, `source`) and `agent_tokens` (only a hash, ADR-016). Ids are `TEXT`, times ISO-8601 UTC `TEXT`, booleans 0/1, and `apps/web`'s enums and `WRITE_SOURCES` become `CHECK`s. |
 
-- **Depends on:** `better-sqlite3`, `sqlite-vec`, `next`, `react`, `react-dom`; `tsx` for the token
-  commands.
-- **Used by:** the store (`src/db/`) by `src/server/db.ts`, which the health route, `requireToken`
-  and `scripts/token.ts` use. Nothing outside `apps/local` calls it yet; the CLI, the agent routes
-  (A-2b) and the tray (A-3) are its next callers.
+- **Depends on:** `@personal-assistant/types`, `better-sqlite3`, `sqlite-vec`, `next`, `react`,
+  `react-dom`; `tsx` for the token commands.
+- **Used by:** the store (`src/db/`) by `src/server/db.ts`, which every route, the page,
+  `requireToken`, `runTool` and `scripts/token.ts` use. The CLI and the MCP server (`packages/cli`)
+  call the agent routes over HTTP; the tray (A-3) is its next caller.
 
 ## `apps/tray/`
 

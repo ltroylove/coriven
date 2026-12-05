@@ -94,7 +94,7 @@ Each item has a kind, which says who can do it:
 
 1. **In flight:** L-2 (#54), the MCP server, in `packages/cli`, beside the `coriven` command. It
    targets the fixed agent contract and a configurable base URL, so it carries on unchanged.
-2. **The first slice (A-1 to A-4)** next: "remind me", end to end, on the new app. A-1 and A-2a are done. The order is A-2b, A-3a, then A-3b and A-4 side by side.
+2. **The first slice (A-1 to A-4)** next: "remind me", end to end, on the new app. A-1, A-2a and A-2b are done. The order is A-3a, then A-3b and A-4 side by side.
    Nothing else is built until it works on the operator's PC.
 3. **Memory (M-1 to M-3)** after the slice.
 4. **The Claude Code setup (L-3 to L-5)**: the operator's, after A-3b. The memory split (L-4) waits
@@ -108,22 +108,6 @@ Goal: "remind me Friday at 3pm to water the plants", said through the CLI or Cla
 task and its reminder in `apps/local`, shows on a page with its source, and fires in the tray. A
 locked constraint blocks it. The data is one file outside the repository, and a backup of it
 restores.
-
-### A-2b. The service shell: the tools and the agent routes (code)
-
-- **What:**
-  - **`runTool({ name, input, source })`**, borrowed from `apps/web`, without the user: it loads the constraints, blocks a locked match (ADR-007), runs the handler, and writes the audit row with its `source`.
-  - **The task, reminder and constraint tools**, from the shared registry, on SQLite.
-  - **The three agent routes, keeping the fixed contract:**
-    - `tools/:name` runs `runTool` with `source: 'claude-code'`;
-    - `tell` returns `{entities: [], facts: [], failed: []}` until M-2;
-    - `context` holds today's tasks and reminders only, until M-3.
-  - **A minimal page** at `/`: today's tasks and due reminders, each with its source.
-- **Why:** the CLI and Claude Code need the agent routes, and the gate and the audit hold for every write.
-- **Rests on:** plan, Phase 2 item 2; decisions 001, 003 and 007; ADR-007; ADR-009.
-- **Done when:** a locked constraint blocks a tool call, the audit row records `source`, and the agent routes keep their shapes.
-
-  After A-2a.
 
 ### A-3a. The tray's routes (code)
 
