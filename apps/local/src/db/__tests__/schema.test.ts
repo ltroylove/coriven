@@ -103,7 +103,7 @@ describe('0001_initial.sql', () => {
     expect(() => add.run(randomUUID(), 'desktop', 'hash-1')).toThrow(/UNIQUE/)
   })
 
-  it('has no user_id column anywhere', () => {
+  it('AC1: has no user_id column anywhere', () => {
     const tables = db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
       .pluck()
@@ -112,5 +112,49 @@ describe('0001_initial.sql', () => {
       const cols = db.prepare(`SELECT name FROM pragma_table_info(?)`).pluck().all(table)
       expect(cols).not.toContain('user_id')
     }
+  })
+})
+
+describe('0002_memory.sql', () => {
+  const columns = (table: string) => db.prepare('SELECT name FROM pragma_table_info(?)').pluck().all(table) as string[]
+
+  it('AC1: creates the memory tables, and tasks gains goal_id and project_id', () => {
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").pluck().all() as string[]
+    for (const table of ['entities', 'memories', 'life_areas', 'goals', 'projects', 'user_context']) {
+      expect(tables).toContain(table)
+    }
+    expect(columns('tasks')).toEqual(expect.arrayContaining(['goal_id', 'project_id']))
+  })
+
+  it('AC1: entity names are unique ignoring case, and aliases must be JSON', () => {
+    const add = db.prepare('INSERT INTO entities (id, name, aliases) VALUES (?, ?, ?)')
+    add.run(randomUUID(), 'Alex Rivera', '[]')
+    expect(() => add.run(randomUUID(), 'alex rivera', '[]')).toThrow(/UNIQUE/)
+    expect(() => add.run(randomUUID(), 'Morgan Tate', '[not json')).toThrow(/CHECK constraint/)
+  })
+
+  it('AC1: goal enums are checked, and deleting a goal clears the project and task links', () => {
+    const goalId = randomUUID()
+    db.prepare('INSERT INTO goals (id, title) VALUES (?, ?)').run(goalId, 'Run a half marathon')
+    expect(db.prepare('SELECT status, confidence, momentum FROM goals').get()).toEqual({
+      status: 'active',
+      confidence: 'medium',
+      momentum: 'stable',
+    })
+    expect(() => db.prepare("UPDATE goals SET momentum = 'soaring'").run()).toThrow(/CHECK constraint/)
+
+    const projectId = randomUUID()
+    db.prepare('INSERT INTO projects (id, goal_id, title) VALUES (?, ?, ?)').run(projectId, goalId, 'Training plan')
+    const taskId = insertTask({ goal_id: goalId, project_id: projectId })
+    db.prepare('DELETE FROM goals WHERE id = ?').run(goalId)
+
+    expect(db.prepare('SELECT goal_id FROM projects WHERE id = ?').pluck().get(projectId)).toBeNull()
+    expect(db.prepare('SELECT goal_id FROM tasks WHERE id = ?').pluck().get(taskId)).toBeNull()
+  })
+
+  it('AC1: user_context holds one row only', () => {
+    db.prepare('INSERT INTO user_context (id) VALUES (1)').run()
+    expect(() => db.prepare('INSERT INTO user_context (id) VALUES (2)').run()).toThrow(/CHECK constraint/)
+    expect(db.prepare('SELECT preferences, facts FROM user_context').get()).toEqual({ preferences: '{}', facts: '{}' })
   })
 })

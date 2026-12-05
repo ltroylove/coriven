@@ -6,8 +6,18 @@
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
 
-/** The time fields of a task, reminder or constraint row. */
-const TIME_FIELDS = ['due_at', 'remind_at', 'snoozed_until', 'dismissed_at', 'completed_at', 'created_at', 'updated_at'] as const
+/** The time fields of a task, reminder, constraint, goal, project or entity row. */
+const TIME_FIELDS = [
+  'due_at',
+  'remind_at',
+  'snoozed_until',
+  'dismissed_at',
+  'completed_at',
+  'created_at',
+  'updated_at',
+  'last_activity_at',
+  'last_mentioned',
+] as const
 
 /**
  * An ISO-8601 UTC time from what the caller gave, or an error naming the field. A date with no

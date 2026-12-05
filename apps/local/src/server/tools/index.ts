@@ -2,6 +2,8 @@ import type Database from 'better-sqlite3'
 import { TOOL_DEFINITIONS, type ToolDefinition, type ToolName } from '@personal-assistant/types'
 import { addReminder, createTask, deleteTask, listTasks, removeReminder, snoozeReminder, updateTask } from './tasks'
 import { addConstraint, listConstraints } from './constraints'
+import { createGoal, createProject, listGoals, setGoalMomentum, updateGoal } from './goals'
+import { updateUserContext, upsertEntity } from './entities'
 
 /**
  * The tools `apps/local` runs: each name maps to its definition (unchanged from
@@ -60,6 +62,13 @@ export const TOOLS: Partial<Record<ToolName, LocalTool>> = {
   snooze_reminder: tool('snooze_reminder', snoozeReminder, 'write'),
   add_constraint: tool('add_constraint', addConstraint, 'write'),
   list_constraints: tool('list_constraints', listConstraints, 'read'),
+  create_goal: tool('create_goal', createGoal, 'write'),
+  update_goal: tool('update_goal', updateGoal, 'write'),
+  list_goals: tool('list_goals', listGoals, 'read'),
+  set_goal_momentum: tool('set_goal_momentum', setGoalMomentum, 'write'),
+  create_project: tool('create_project', createProject, 'write'),
+  upsert_entity: tool('upsert_entity', upsertEntity, 'write'),
+  update_user_context: tool('update_user_context', updateUserContext, 'write'),
 }
 
 /** The tool named `name`, or undefined when `apps/local` does not run it. */
