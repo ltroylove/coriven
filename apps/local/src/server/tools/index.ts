@@ -5,6 +5,7 @@ import { addConstraint, listConstraints } from './constraints'
 import { createGoal, createProject, listGoals, setGoalMomentum, updateGoal } from './goals'
 import { updateUserContext, upsertEntity } from './entities'
 import { saveMemory } from './save-memory'
+import { recallMemories } from './memory'
 
 /**
  * The tools `apps/local` runs: each name maps to its definition (unchanged from
@@ -78,6 +79,7 @@ export const TOOLS: Partial<Record<ToolName, LocalTool>> = {
   upsert_entity: tool('upsert_entity', upsertEntity, 'write'),
   update_user_context: tool('update_user_context', updateUserContext, 'write'),
   save_memory: tool('save_memory', saveMemory, 'write'),
+  recall_memories: tool('recall_memories', recallMemories, 'read'),
 }
 
 /** The tool named `name`, or undefined when `apps/local` does not run it. */

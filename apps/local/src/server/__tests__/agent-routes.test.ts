@@ -10,7 +10,10 @@ vi.mock('../ai', async importOriginal => ({
   anthropic: () => ({ messages: { create: ai.create } }),
 }))
 
-vi.mock('../memory/embedding', () => ({ embedMemory: async () => null }))
+/** A made-up unit vector: the mocked query embedding, and the memory AC7 stores. */
+const UNIT = vi.hoisted(() => [1, ...new Array<number>(1535).fill(0)])
+
+vi.mock('../memory/embedding', () => ({ embedMemory: async () => null, embedQuery: async () => UNIT }))
 
 withServerDbEnv(() => IN_MEMORY)
 withConfigFileEnv('coriven-agent-routes-')
@@ -91,7 +94,7 @@ describe('POST /api/agent/tools/[name]', () => {
   it('AC6: a tool not in the map returns 404, even one in the shared registry', async () => {
     const { token, tools } = await server()
 
-    for (const name of ['recall_memories', 'no_such_tool', 'toString']) {
+    for (const name of ['summarize_conversation', 'no_such_tool', 'toString']) {
       const res = await tools.POST(post(`/api/agent/tools/${name}`, '{}', token), params(name))
       expect(res.status, name).toBe(404)
       expect(await res.json()).toEqual({ error: 'Unknown tool' })
@@ -119,6 +122,22 @@ describe('POST /api/agent/tools/[name]', () => {
     expect(db.prepare('SELECT content, source FROM memories').all()).toEqual([
       { content: 'Sam likes rock climbing', source: 'claude-code' },
     ])
+  })
+
+  it('AC7 (#83): recall_memories is in the map as a read tool: it runs and writes no audit row', async () => {
+    const { db, token, tools } = await server()
+    const { toBlob } = await import('../../db/vectors')
+    db.prepare("INSERT INTO memories (id, content, embedding, source) VALUES ('m1', 'Sam likes rock climbing', ?, 'laptop')").run(
+      toBlob(UNIT),
+    )
+
+    const res = await tools.POST(post('/api/agent/tools/recall_memories', JSON.stringify({ query: 'What does Sam like?' }), token), params('recall_memories'))
+
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.is_error).toBe(false)
+    expect(JSON.parse(body.content)).toEqual([{ content: 'Sam likes rock climbing', created_at: expect.any(String), similarity: 1 }])
+    expect(db.prepare('SELECT count(*) AS n FROM audit_log').get()).toEqual({ n: 0 })
   })
 })
 
@@ -269,6 +288,49 @@ describe('GET /api/agent/context', () => {
       if (tz === undefined) delete process.env.TZ
       else process.env.TZ = tz
     }
+  })
+
+  /** Made-up goals, entities and memories: one of each kind the summary shows, and one it leaves out. */
+  function seedMemorySections(db: import('better-sqlite3').Database) {
+    db.prepare("INSERT INTO goals (id, title, status, momentum, last_activity_at) VALUES ('g1', 'Run a 10k', 'active', 'improving', '2026-03-01T15:00:00.000Z')").run()
+    db.prepare("INSERT INTO goals (id, title, status) VALUES ('g2', 'Learn the banjo', 'paused')").run()
+    db.prepare("INSERT INTO entities (id, name, type, description, last_mentioned) VALUES ('e1', 'Sam', 'person', 'A made-up friend', '2026-03-01T15:00:00.000Z')").run()
+    db.prepare("INSERT INTO entities (id, name, type, description) VALUES ('e2', 'Made-up Park', 'place', 'A park')").run()
+    db.prepare("INSERT INTO memories (id, content, source) VALUES ('m1', 'Sam climbs on Thursdays', NULL)").run()
+    db.prepare("INSERT INTO memories (id, content, source, superseded_by) VALUES ('m2', 'Sam climbs on Tuesdays', 'laptop', 'm1')").run()
+    db.prepare("INSERT INTO memories (id, content, source) VALUES ('m3', '__deleted__', 'tombstone')").run()
+  }
+
+  it('AC8 (#83): the text lists an active goal, a person and a live fact, and leaves out a paused goal, a place, a superseded fact and a tombstone', async () => {
+    const { db, token, context } = await server()
+    seedMemorySections(db)
+
+    const text = await (await context.GET(get('/api/agent/context', token))).text()
+
+    expect(text).toContain('Active goals:\n- Run a 10k (momentum: improving)')
+    expect(text).toContain('Key people:\n- Sam: A made-up friend')
+    expect(text).toContain('Recent facts:\n- Sam climbs on Thursdays')
+    expect(text).not.toContain('Learn the banjo')
+    expect(text).not.toContain('Made-up Park')
+    expect(text).not.toContain('Sam climbs on Tuesdays')
+    expect(text).not.toContain('__deleted__')
+  })
+
+  it('AC9 (#83): ?format=json carries the same goals, people and facts, with no Z time', async () => {
+    const { db, token, context } = await server()
+    seedMemorySections(db)
+    const hour = 60 * 60 * 1000
+    const soon = new Date(Date.now() + (new Date().getHours() < 12 ? hour : -hour)).toISOString()
+    db.prepare("INSERT INTO tasks (id, title, due_at) VALUES ('t1', 'Water the plants', ?)").run(soon)
+
+    const raw = await (await context.GET(get('/api/agent/context?format=json', token))).text()
+
+    expect(raw).not.toMatch(/\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z/)
+    const json = JSON.parse(raw)
+    expect(json.goals).toEqual([{ title: 'Run a 10k', momentum: 'improving' }])
+    expect(json.people).toEqual([{ name: 'Sam', description: 'A made-up friend' }])
+    expect(json.facts).toEqual(['Sam climbs on Thursdays'])
+    expect(json.trimmed).toBe(false)
   })
 
   it('AC8: without a token it returns 401', async () => {

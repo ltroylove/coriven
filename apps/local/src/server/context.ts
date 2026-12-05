@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3'
+import { LIVE } from './memory/writer'
 import { toLocalIso } from './time'
 
 /**
@@ -6,12 +7,19 @@ import { toLocalIso } from './time'
  * (overdue ones included) and the reminders due today, whose task is open. "Today" is the local
  * calendar day in the PC's time zone.
  *
+ * The session-start summary adds the active goals, the key people (`person` entities, most recently
+ * mentioned first) and the recent facts (live memories, newest first).
+ *
  * The shapes, the text and the cap are those of `apps/web/src/lib/agent/context.ts` (reference
- * only, never imported). Goals, people and facts stay empty until M-1 to M-3.
+ * only, never imported).
  */
 
 /** The longest summary `GET /api/agent/context` returns (decision 004). */
 export const AGENT_CONTEXT_MAX_CHARS = 6000
+
+const MAX_GOALS = 8
+const MAX_PEOPLE = 8
+const MAX_FACTS = 10
 
 const TRIMMED_LINE = '…(trimmed)'
 const NOTHING_SCHEDULED = 'Nothing scheduled.'
@@ -155,9 +163,25 @@ export function loadAgentContext(db: Database.Database, now: Date, timezone = lo
         remind_at: toLocalIso(r.remind_at),
       })),
     },
-    goals: [],
-    people: [],
-    facts: [],
+    goals: (
+      db
+        .prepare(
+          `SELECT title, momentum FROM goals WHERE status = 'active'
+           ORDER BY last_activity_at IS NULL, last_activity_at DESC, rowid LIMIT ${MAX_GOALS}`,
+        )
+        .all() as AgentContextGoal[]
+    ).map(g => ({ title: oneLine(g.title), momentum: g.momentum })),
+    people: db
+      .prepare(
+        `SELECT name, description FROM entities WHERE type = 'person'
+         ORDER BY last_mentioned IS NULL, last_mentioned DESC, rowid LIMIT ${MAX_PEOPLE}`,
+      )
+      .all() as AgentContextPerson[],
+    facts: (
+      db
+        .prepare(`SELECT content FROM memories WHERE ${LIVE} ORDER BY created_at DESC, rowid DESC LIMIT ${MAX_FACTS}`)
+        .all() as { content: string }[]
+    ).map(m => oneLine(m.content)),
   }
 }
 
