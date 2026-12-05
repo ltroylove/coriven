@@ -87,19 +87,23 @@ Each item has a kind, which says who can do it:
 
 | Id | What | Why |
 |---|---|---|
-| O-1 | Delete the Supabase project | It was paused on 2026-12-04, with the Vercel project already removed and the keys rotated. It is deleted once A-3b works. |
-| O-3 | Whether a backup copy leaves the PC, and where | An off-machine copy is a hosted copy (decision 007). Needed before B-3. |
+| O-1 | Delete the Supabase project | It was paused on 2026-12-04, with the Vercel project already removed and the keys rotated. A-3b works on the operator's PC (2026-12-05), so it can be deleted now. |
 
 ## Where each item stands
 
-1. **The first slice (A-1 to A-4)**: "remind me", end to end, on the new app. A-1, A-2a, A-2b, A-3a and A-4 are done, and so is A-3b's code. A-3b's
-   check on the operator's PC (a reminder made through `create_task` fires in the tray) is still to do.
-   Nothing else is built until it works on the operator's PC.
-2. **Memory (M-1 to M-3)** after the slice.
-3. **The Claude Code setup (L-3 to L-5)**: the operator's, after A-3b. The memory split (L-4) waits
-   for M-2.
-4. **Running daily and the UI (B-1 to B-3, U-1 to U-5)**: coarse until the slice has been used.
+1. **The first slice (A-1 to A-5)**: done on 2026-12-05. See Phase 2 below.
+2. **Memory (M-1 to M-3)**: filed on 2026-12-05 as #80 to #83.
+3. **The Claude Code setup (L-3 to L-5)**: the operator's. L-3 can start now; the memory split (L-4)
+   waits for M-2b.
+4. **Running daily and the UI (B-1 to B-3, U-1 to U-5, BL-003 and BL-005)**: filed on 2026-12-05 as
+   #84 to #93.
 5. **Retiring the old app (R-1) and Tester (T-1, T-2)** last.
+
+Each issue names the one it depends on, so Developer takes them in order. The order also keeps
+issues that change the same files (`src/server/tools/index.ts`, `package.json`, the nav, the home
+page) from running side by side. Migration numbers are reserved: `0002` is M-1's, `0003` is U-1a's.
+
+Issues leave `Docs/` out of their file scope; this file is updated outside them, as they merge.
 
 ## Phase 2: the first slice, "remind me" end to end
 
@@ -108,31 +112,44 @@ task and its reminder in `apps/local`, shows on a page with its source, and fire
 locked constraint blocks it. The data is one file outside the repository, and a backup of it
 restores.
 
-## Phase 3: memory (coarse)
+**Done on 2026-12-05.** On the operator's PC:
+- a reminder made through `create_task` with a local time was stored in UTC, and fired in the tray
+  at that local time; so did one made with `coriven remind --at`;
+- better-sqlite3 loaded under `next start` and under `next dev --turbopack` (`dev:local`);
+- the token saved in the tray once PR #78 worked around keyring 4.1.3, which never sets its default
+  store;
+- a live `db.backup()` of `coriven.db` passed `integrity_check`, and every table's row count
+  matched the original.
 
-### M-1. Facts, people and goals on SQLite (code)
+A backup is taken only before a migration until B-3 adds a scheduled one.
 
-- **What:** the tables and tools for facts, people, goals and projects, borrowed from `apps/web`'s
-  memory schema and handlers and rewritten for SQLite.
-- **Rests on:** plan, Phase 3. After A-2b.
+## Phase 3: memory
 
-### M-2. The Sentinel and `tell` (code)
+### M-1. Memory tables, and the goal, project, entity and user-context tools (code) — #80
 
-- **What:**
-  - The Sentinel extraction, borrowed from `apps/web/src/lib/memory/sentinel.ts`, writes facts and
-    entities.
-  - Gemini embeddings go through the vectors module.
-  - `tell` returns what was saved.
-  - The Anthropic and Gemini clients read their keys from `%APPDATA%\coriven\config.json`, and are
-    mocked in every test.
-- **Rests on:** plan, Phase 3; decisions 003 and 006. After M-1.
+- **What:** migration `0002_memory.sql` (entities, memories, life areas, goals, projects, user
+  context; `tasks` gains `goal_id` and `project_id`), and the tools that write records directly.
+- **Rests on:** plan, Phase 3; decision 003. Depends on nothing open.
 
-### M-3. `recall_memories` and the full context summary (code)
+### M-2a. Async tool handlers, the `config.json` reader, the AI clients (code) — #81
 
-- **What:**
-  - `recall_memories` searches through the vectors module.
-  - `context` adds active goals, key people and recent facts, under its size cap.
-- **Rests on:** plan, Phase 3; decision 004. After M-2.
+- **What:** handlers may return a Promise; `src/server/config.ts` reads the keys (environment
+  variables win); `src/server/ai.ts` builds the Anthropic and Gemini clients.
+- **Rests on:** decision 006. After M-1.
+
+### M-2b. The Sentinel, embeddings, `save_memory` and `tell` (code) — #82
+
+- **What:** Gemini embeddings through the vectors module, the writer (add, supersede, tombstone), the
+  Sentinel, `save_memory`, and a `tell` that returns what was saved.
+- **The Sentinel's mode** (BL-001 was dropped so this picks one): `tell` awaits it; the chat runs it
+  after its reply without waiting.
+- **Rests on:** decisions 003 and 006. After M-2a.
+
+### M-3. `recall_memories` and the full context summary (code) — #83
+
+- **What:** `recall_memories` through the vectors module; the context summary gains active goals, key
+  people and recent facts, under its size cap.
+- **Rests on:** decision 004. After M-2b.
 
 ## Phase 4: the CLI and Claude Code
 
@@ -158,42 +175,75 @@ restores.
 - **What:** "remind me…" said in Claude Code shows on the page with its source, fires in the tray,
   and appears in a new session's summary.
 
-## Phase 5: running daily and the UI (coarse until the slice is used)
+## Phase 5: running daily and the UI
 
-### B-1. The tray starts the service with Windows (code)
+### U-5. Design tokens (code) — #84
 
-### B-2. Keys and settings from `%APPDATA%\coriven\config.json`, with a first-run setup (code)
+- **What:** Tailwind v4 and role-named CSS properties with light and dark modes, and a test that
+  fails on a raw colour or a palette utility. It comes first so no screen ships raw colours.
+- The values are placeholders until a design system is authored for Coriven; the role names stay.
+- After M-2a (both change `package.json`).
 
-### B-3. A scheduled backup, beside the per-migration one (code)
+### U-4. Designed empty, loading and error states (code) — #85
 
-Where an off-machine copy goes waits on O-3.
+- **What:** shared `EmptyState`, `LoadingState` and `ErrorState`, the route `loading`, `error` and
+  `not-found` pages, and jsdom component tests. After U-5.
 
-### U-1. The chat, docked on the right (code)
+### U-1a. The chat engine and its stored conversation (code) — #86
 
-- **What:** the in-app chat in `apps/local`, borrowed from `apps/web`'s chat engine and components.
-- It has one server-persisted conversation, in a column docked on the right that never goes full width.
+- **What:** migration `0003_chat.sql` (one conversation; tool results are stored), the engine
+  (streaming, tools through `runTool` with source `chat`, at most 10 turns, the Sentinel after the
+  reply), and `POST`/`GET /api/chat`.
+- **Who may call `/api/chat`:** a token, or the page itself, recognised by an `Origin` header that is
+  present and is the service's own. The middleware's guards are unchanged.
+- After M-3.
 
-### U-2. The overview board as the home screen (code)
+### U-1b. The shell, and the chat docked on the right (code) — #87
 
-Today's tasks, reminders and goals, and pending approvals, with inline actions.
+- **What:** the header and nav, the page in the main column, and the chat in a fixed column on the
+  right that never goes full width (a drawer on narrow screens). After U-1a and U-4.
 
-### U-3. An activity view of writes from every source (code)
+### U-2. The overview board as the home page (code) — #88
 
-### U-4. Designed empty, loading and error states (code)
+- **What:** Today, Coming up and Goals, with "done" and "snooze" in place through server actions that
+  call `runTool` with source `web`.
+- Pending approvals are left out: `apps/local` has no approval flow until email and calendar come.
+- After U-1b and M-1.
 
-### U-5. Design tokens (code)
+### U-3. The activity page (code) — #89
 
-CSS custom properties and a Tailwind theme; no raw palette values in components.
+- **What:** `/activity` lists `audit_log`, newest first, filtered by source. After U-2.
+
+### B-2. The AI keys from a Settings page, with a first-run notice (code) — #90
+
+- **What:** `config.ts` gains an atomic `setKeys` that keeps the CLI's keys; `/settings` shows only a
+  key's last four characters. After U-3.
+
+### B-3. The worker and a daily local backup (code) — #91
+
+- **What:** `npm run worker -w apps/local`, a single-instance process beside the service. Its first
+  job is a daily `db.backup()`, keeping the 14 newest daily backups and never deleting a migration
+  backup.
+- Backups stay on this PC, in `%APPDATA%\coriven\backups\` (operator, 2026-12-05). No copy leaves the
+  machine; that is reopened only if the operator asks for an off-machine copy.
+- After M-1.
+
+### B-1. The tray starts the service and the worker (code) — #92
+
+- **What:** at start, if `/api/health` doesn't answer, the tray starts `npm run start` and
+  `npm run worker` from `service.repo_dir` in `config.json`, inside a Job Object so nothing outlives
+  it. With the tray's "Start with Windows" toggle on, the whole app starts at login.
+- The operator adds `service.repo_dir` to `config.json` once (an operator step, like L-3).
+- After B-3.
 
 **Later, unless use shows a need:**
 - a `⌘K` palette;
 - a WCAG audit as its own piece of work;
-- responsive breakpoints;
 - tool-card deep links.
 
 ## Phase 6: retire the old app, and Tester
 
-### R-1. Delete the hosted app (code)
+### R-1. Delete the hosted app (code, but not a Developer issue)
 
 - **What:** delete:
   - `apps/web`;
@@ -205,8 +255,11 @@ CSS custom properties and a Tailwind theme; no raw palette values in components.
   - `Docs/implementation/runbooks/nango-setup.md`.
 
   Move whatever `apps/local` still borrows into it first.
-- **Done when:** the repository holds no Supabase or Vercel code, and the checks pass. After U-1
+- **Done when:** the repository holds no Supabase or Vercel code, and the checks pass. After U-1b
   and M-3.
+- **Why not an issue:** it touches hundreds of files (Developer's limit is 20), removes most of the
+  tests (Developer holds a PR that does), and deletes `supabase/migrations/**`, which is frozen. It is
+  done as a pull request with the operator, not through Developer.
 
 ### T-1. A Doctrine Tester project (operator)
 
@@ -216,16 +269,13 @@ A Tester project against `npm run dev:local` (port 3200). There is no sign-in, s
 
 ## The backlog
 
-Kept from the old list and re-pointed at `apps/local`, after Phase 3:
+- **BL-003, the assistant knows its own product**, and **BL-005, general conversation without
+  deflecting**: filed together as #93, since both change the chat's system prompt. After U-1a.
+- **BL-004, times follow the configured timezone:** closed as covered. Since A-5, every time shown
+  or returned is in the PC's zone, which is the operator's, and a time typed with no offset is read
+  as local.
 
-- **BL-003, the assistant knows its own product.** A static "About Coriven" block in the chat system
-  prompt. (code)
-- **BL-004, times follow the configured timezone** (default `America/Chicago`). Reminders and every
-  displayed time use it, and a typed "5pm" is stored as the right UTC instant. (code)
-- **BL-005, general conversation without deflecting.** (code)
-
-BL-001 (the two Sentinel modes) is dropped with `profiles`. The local app picks one mode when M-2 is
-built.
+BL-001 (the two Sentinel modes) is dropped with `profiles`; M-2b picks one mode.
 
 ## What stays live beside this file
 
