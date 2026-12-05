@@ -64,6 +64,8 @@ Feature → `development` → `main`.
   - a token on every request that isn't from the browser page.
 
   A change that loosens any of them needs the operator.
+- **Times are stored in UTC; every time shown to a person or returned to Claude is local, with its
+  offset** (`apps/local/src/server/time.ts`).
 - **Vectors go through the one vectors module** (ADR-017). Nothing else calls sqlite-vec.
 - **Single-user:** `apps/local` has no `user_id`, no row-level security and no sign-in. Don't port them
   from `apps/web`.

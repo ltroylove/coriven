@@ -139,8 +139,44 @@ describe('GET /api/agent/context', () => {
     expect(jsonRes.status).toBe(200)
     const json = await jsonRes.json()
     expect(Object.keys(json).sort()).toEqual(['facts', 'goals', 'people', 'timezone', 'today', 'trimmed'])
-    expect(json.today.tasks).toEqual([{ title: 'Water the plants', due: expect.any(String), overdue: expect.any(Boolean) }])
+    expect(json.today.tasks).toEqual([
+      { title: 'Water the plants', due: expect.any(String), due_at: expect.any(String), overdue: expect.any(Boolean) },
+    ])
     expect(json).toMatchObject({ goals: [], people: [], facts: [], trimmed: false })
+  })
+
+  it('AC4: the JSON form has no Z time; tasks carry due_at and reminders remind_at, local with the offset, beside the display strings', async () => {
+    const { db, token, context } = await server()
+    const tz = process.env.TZ
+    process.env.TZ = 'America/Chicago'
+    try {
+      // An hour toward the middle of the local day, so both are on today's overview, whatever the hour.
+      const hour = 60 * 60 * 1000
+      const soon = new Date(Date.now() + (new Date().getHours() < 12 ? hour : -hour))
+      soon.setUTCSeconds(0, 0)
+      const stored = soon.toISOString()
+      db.prepare("INSERT INTO tasks (id, title, due_at) VALUES ('t1', 'Water the plants', ?)").run(stored)
+      db.prepare("INSERT INTO task_reminders (id, task_id, remind_at) VALUES ('r1', 't1', ?)").run(stored)
+
+      const res = await context.GET(get('/api/agent/context?format=json', token))
+      expect(res.status).toBe(200)
+      const raw = await res.text()
+      expect(raw).not.toMatch(/\d{2}:\d{2}:\d{2}(\.\d+)?Z/)
+
+      const json = JSON.parse(raw)
+      const [task] = json.today.tasks
+      const [reminder] = json.today.reminders
+      expect(task.due_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}-0[56]:00$/)
+      expect(Date.parse(task.due_at)).toBe(soon.getTime())
+      expect(reminder.remind_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}-0[56]:00$/)
+      expect(Date.parse(reminder.remind_at)).toBe(soon.getTime())
+      // The display strings stay as `coriven today` prints them: a time like `3:00 PM`.
+      expect(task.due).toMatch(/^\d{1,2}:\d{2}\s?[AP]M$/)
+      expect(reminder.at).toMatch(/^\d{1,2}:\d{2}\s?[AP]M$/)
+    } finally {
+      if (tz === undefined) delete process.env.TZ
+      else process.env.TZ = tz
+    }
   })
 
   it('AC8: without a token it returns 401', async () => {

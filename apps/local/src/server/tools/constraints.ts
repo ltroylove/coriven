@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
+import { localTimes } from '../time'
 import type { ToolHandler } from './index'
 
 /**
  * `add_constraint` and `list_constraints` on SQLite, borrowing the behaviour of
  * `apps/web/src/lib/chat/tools/handlers.ts` (reference only, never imported), without the user.
- * `is_locked` in the tool is the `locked` column.
+ * `is_locked` in the tool is the `locked` column, and `created_at` is returned in local time.
  */
 
 export const addConstraint: ToolHandler = (db, input) => {
@@ -36,6 +37,6 @@ export const listConstraints: ToolHandler = (db, input) => {
        ${scope ? 'WHERE scope IN (?, ?)' : ''}
        ORDER BY locked DESC, created_at DESC, rowid DESC`,
     )
-    .all(...(scope ? [scope, 'all'] : [])) as Array<{ is_locked: number }>
-  return { content: JSON.stringify(rows.map(r => ({ ...r, is_locked: r.is_locked === 1 }))), is_error: false }
+    .all(...(scope ? [scope, 'all'] : [])) as Array<{ is_locked: number; created_at: string }>
+  return { content: JSON.stringify(rows.map(r => ({ ...localTimes(r), is_locked: r.is_locked === 1 }))), is_error: false }
 }

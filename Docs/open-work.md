@@ -108,15 +108,6 @@ task and its reminder in `apps/local`, shows on a page with its source, and fire
 locked constraint blocks it. The data is one file outside the repository, and a backup of it
 restores.
 
-### A-5. Every time shown is local (code)
-
-- **What:** times stay stored in UTC. Every time a person or Claude reads or writes is in the PC's local time
-  zone, with its offset: tool results, the context JSON, the tool descriptions, and the tray's notification.
-  `CLAUDE.md` gets the rule.
-- **Why:** the operator wants all times local (2026-12-05). The tray showed raw UTC, and tool results gave
-  Claude UTC times to repeat.
-- **Done when:** no tool result or context JSON carries a `Z` time, and the tray shows `Due 3:00 PM`.
-
 ## Phase 3: memory (coarse)
 
 ### M-1. Facts, people and goals on SQLite (code)

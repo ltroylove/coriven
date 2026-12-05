@@ -102,6 +102,84 @@ describe('tool definitions', () => {
     expect(offenders).toEqual([])
   })
 
+  it('AC5 (A-5): every due_at, remind_at and recurrence_end_at description in the task and reminder tools says local time', () => {
+    const { create_task, update_task, add_reminder } = types.TOOL_DEFINITIONS
+    type Prop = { description?: string; properties?: Record<string, Prop>; items?: Prop }
+    const props = (d: { input_schema: unknown }) => (d.input_schema as Prop).properties!
+    const reminderItem = props(create_task).reminders.items!.properties!
+    const descriptions = {
+      'create_task.due_at': props(create_task).due_at.description,
+      'create_task.reminders.remind_at': reminderItem.remind_at.description,
+      'create_task.reminders.recurrence_end_at': reminderItem.recurrence_end_at.description,
+      'update_task.due_at': props(update_task).due_at.description,
+      'add_reminder.remind_at': props(add_reminder).remind_at.description,
+      'add_reminder.recurrence_end_at': props(add_reminder).recurrence_end_at.description,
+    }
+    for (const [field, description] of Object.entries(descriptions)) {
+      expect(description, field).toMatch(/local time/i)
+      expect(description, field).toMatch(/midnight/i)
+      expect(description, field).toMatch(/never convert .*UTC/i)
+    }
+  })
+
+  it('AC5 (A-5): the task and reminder input schemas, descriptions aside, are unchanged', () => {
+    const withoutDescriptions = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(withoutDescriptions)
+      if (value && typeof value === 'object') {
+        return Object.fromEntries(
+          // A string `description` is a description; an object one is the tools' `description` field.
+          Object.entries(value)
+            .filter(([k, v]) => !(k === 'description' && typeof v === 'string'))
+            .map(([k, v]) => [k, withoutDescriptions(v)]),
+        )
+      }
+      return value
+    }
+    const priority = { type: 'string', enum: ['low', 'medium', 'high', 'urgent'] }
+    const recurrence = { type: 'string', enum: ['none', 'daily', 'weekdays', 'weekly', 'monthly', 'yearly'] }
+    const { create_task, update_task, add_reminder } = types.TOOL_DEFINITIONS
+    expect(withoutDescriptions(create_task.input_schema)).toEqual({
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        description: { type: 'string' },
+        priority,
+        due_at: { type: 'string' },
+        reminders: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { remind_at: { type: 'string' }, recurrence_type: recurrence, recurrence_end_at: { type: 'string' } },
+            required: ['remind_at'],
+          },
+        },
+      },
+      required: ['title'],
+    })
+    expect(withoutDescriptions(update_task.input_schema)).toEqual({
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        title: { type: 'string' },
+        description: { type: 'string' },
+        priority,
+        status: { type: 'string', enum: ['pending', 'in_progress', 'done', 'cancelled'] },
+        due_at: { type: 'string' },
+      },
+      required: ['id'],
+    })
+    expect(withoutDescriptions(add_reminder.input_schema)).toEqual({
+      type: 'object',
+      properties: {
+        task_id: { type: 'string' },
+        remind_at: { type: 'string' },
+        recurrence_type: recurrence,
+        recurrence_end_at: { type: 'string' },
+      },
+      required: ['task_id', 'remind_at'],
+    })
+  })
+
   it('AC3: packages/types/package.json declares no dependency on @anthropic-ai/sdk', () => {
     const pkg = JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8'))
     for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {

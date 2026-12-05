@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
+import { localTimes, toLocalIso, toUtc } from '../time'
 import type { HandlerResult, ToolHandler } from './index'
 
 /**
@@ -9,7 +10,8 @@ import type { HandlerResult, ToolHandler } from './index'
  * Where the schema differs from `apps/web`'s: the tool's `description` is the `notes` column, and
  * `task_reminders` has no recurrence columns, so `recurrence_type` and `recurrence_end_at` are not
  * stored. Times are stored as ISO-8601 UTC (the migration's convention); a time with no offset is
- * read in the PC's local time zone. A database error throws, and `runTool` reports it.
+ * read in the PC's local time zone, and every time in a result is local, with its offset
+ * (`../time`). A database error throws, and `runTool` reports it.
  */
 
 type Input = Record<string, unknown>
@@ -38,28 +40,17 @@ interface ReminderRow {
 
 const NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
-
-/**
- * An ISO-8601 UTC time from what the caller gave, or an error naming the field. A date with no
- * time (`2026-06-20`) is local midnight, not UTC midnight as `Date.parse` would read it.
- */
-function toUtc(value: unknown, field: string): string {
-  const text = String(value)
-  const ms = Date.parse(DATE_ONLY.test(text) ? `${text}T00:00:00` : text)
-  if (Number.isNaN(ms)) throw new Error(`${field} is not a valid date: ${text}`)
-  return new Date(ms).toISOString()
-}
-
+/** A task's reminders, their times local as every result's are. */
 function remindersOf(db: Database.Database, taskId: string): ReminderRow[] {
-  return db
+  const rows = db
     .prepare('SELECT * FROM task_reminders WHERE task_id = ? ORDER BY remind_at, rowid')
     .all(taskId) as ReminderRow[]
+  return rows.map(localTimes)
 }
 
 function taskWithReminders(db: Database.Database, id: string): (TaskRow & { reminders: ReminderRow[] }) | null {
   const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as TaskRow | undefined
-  return task ? { ...task, reminders: remindersOf(db, id) } : null
+  return task ? { ...localTimes(task), reminders: remindersOf(db, id) } : null
 }
 
 function ok(value: unknown): HandlerResult {
@@ -107,7 +98,7 @@ export const updateTask: ToolHandler = (db, input) => {
     .prepare(`UPDATE tasks SET ${[...sets, `updated_at = ${NOW_SQL}`].join(', ')} WHERE id = ?`)
     .run(...values, id).changes
   if (changed === 0) return { content: `Failed to update task: no task with id ${id}`, is_error: true }
-  return ok(db.prepare('SELECT * FROM tasks WHERE id = ?').get(id))
+  return ok(localTimes(db.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as TaskRow))
 }
 
 export const listTasks: ToolHandler = (db, input) => {
@@ -128,7 +119,7 @@ export const listTasks: ToolHandler = (db, input) => {
        ORDER BY created_at DESC, rowid DESC LIMIT ?`,
     )
     .all(...values, Number.isFinite(limit) ? limit : 20) as TaskRow[]
-  return ok(tasks.map(t => ({ ...t, reminders: remindersOf(db, t.id) })))
+  return ok(tasks.map(t => ({ ...localTimes(t), reminders: remindersOf(db, t.id) })))
 }
 
 export const deleteTask: ToolHandler = (db, input) => {
@@ -145,7 +136,7 @@ export const addReminder: ToolHandler = (db, input) => {
     String(input.task_id),
     toUtc(input.remind_at, 'remind_at'),
   )
-  return ok(db.prepare('SELECT * FROM task_reminders WHERE id = ?').get(id))
+  return ok(localTimes(db.prepare('SELECT * FROM task_reminders WHERE id = ?').get(id) as ReminderRow))
 }
 
 export const removeReminder: ToolHandler = (db, input) => {
@@ -156,5 +147,5 @@ export const removeReminder: ToolHandler = (db, input) => {
 export const snoozeReminder: ToolHandler = (db, input) => {
   const snoozedUntil = new Date(Date.now() + Number(input.minutes) * 60 * 1000).toISOString()
   db.prepare('UPDATE task_reminders SET snoozed_until = ? WHERE id = ?').run(snoozedUntil, String(input.reminder_id))
-  return ok(`Reminder snoozed until ${snoozedUntil}`)
+  return ok(`Reminder snoozed until ${toLocalIso(snoozedUntil)}`)
 }

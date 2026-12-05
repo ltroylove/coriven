@@ -18,6 +18,26 @@ async function server() {
   return { db, runTool, run, auditCount, createTask }
 }
 
+/** Runs `body` with the PC's zone set to Chicago, so local times are -06:00 in winter. */
+async function inChicago<T>(body: () => Promise<T>): Promise<T> {
+  const tz = process.env.TZ
+  process.env.TZ = 'America/Chicago'
+  try {
+    return await body()
+  } finally {
+    if (tz === undefined) delete process.env.TZ
+    else process.env.TZ = tz
+  }
+}
+
+/** Every ISO time in a tool result: none may end in `Z`, and each carries Chicago's offset. */
+function expectLocalTimesOnly(content: string) {
+  expect(content).not.toMatch(/\d{2}:\d{2}:\d{2}(\.\d+)?Z/)
+  const times = content.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[^"\s]*/g) ?? []
+  expect(times.length).toBeGreaterThan(0)
+  for (const time of times) expect(time).toMatch(/-0[56]:00$/)
+}
+
 describe('the task handlers, through runTool', () => {
   it('AC9: update_task changes the task, and marking it done sets completed_at', async () => {
     const { db, run, createTask } = await server()
@@ -28,24 +48,71 @@ describe('the task handlers, through runTool', () => {
     )
 
     expect(updated).toMatchObject({ id, title: 'Water the ferns', notes: 'Both pots', priority: 'high', status: 'done' })
-    expect(updated.completed_at).toMatch(/Z$/)
+    expect(Number.isNaN(Date.parse(updated.completed_at))).toBe(false)
+    expect(updated.completed_at).not.toMatch(/Z$/)
     expect(db.prepare('SELECT title, status FROM tasks WHERE id = ?').get(id)).toEqual({ title: 'Water the ferns', status: 'done' })
   })
 
   it('AC9: a date-only due_at is local midnight, on create_task and update_task', async () => {
-    const { run } = await server()
-    const tz = process.env.TZ
-    process.env.TZ = 'America/Chicago' // a zone behind UTC, so UTC midnight would be the day before
-    try {
+    const { db, run } = await server()
+    // Chicago is behind UTC, so UTC midnight would be the day before.
+    await inChicago(async () => {
+      const dueAt = (id: string) => (db.prepare('SELECT due_at FROM tasks WHERE id = ?').get(id) as { due_at: string }).due_at
       const created = JSON.parse(await run('create_task', { title: 'Water the plants', due_at: '2026-06-20' }))
-      expect(created.due_at).toBe('2026-06-20T05:00:00.000Z')
+      expect(dueAt(created.id)).toBe('2026-06-20T05:00:00.000Z')
+      expect(created.due_at).toBe('2026-06-20T00:00:00-05:00')
 
       const updated = JSON.parse(await run('update_task', { id: created.id, due_at: '2026-06-21' }))
-      expect(updated.due_at).toBe('2026-06-21T05:00:00.000Z')
-    } finally {
-      if (tz === undefined) delete process.env.TZ
-      else process.env.TZ = tz
-    }
+      expect(dueAt(created.id)).toBe('2026-06-21T05:00:00.000Z')
+      expect(updated.due_at).toBe('2026-06-21T00:00:00-05:00')
+    })
+  })
+
+  it('AC2: create_task stores a no-offset due_at as UTC, and its result and list_tasks give it back local, with no Z time', async () => {
+    const { db, run } = await server()
+    await inChicago(async () => {
+      const content = await run('create_task', {
+        title: 'Water the plants',
+        due_at: '2026-12-05T15:00:00',
+        reminders: [{ remind_at: '2026-12-05T14:00:00' }],
+      })
+      const created = JSON.parse(content)
+
+      expect(db.prepare('SELECT due_at FROM tasks WHERE id = ?').get(created.id)).toEqual({ due_at: '2026-12-05T21:00:00.000Z' })
+      expect(db.prepare('SELECT remind_at FROM task_reminders').get()).toEqual({ remind_at: '2026-12-05T20:00:00.000Z' })
+      expect(created.due_at).toBe('2026-12-05T15:00:00-06:00')
+      expect(created.reminders[0].remind_at).toBe('2026-12-05T14:00:00-06:00')
+      expectLocalTimesOnly(content)
+
+      const listed = await run('list_tasks')
+      const [task] = JSON.parse(listed)
+      expect(task.due_at).toBe('2026-12-05T15:00:00-06:00')
+      expect(task.reminders[0].remind_at).toBe('2026-12-05T14:00:00-06:00')
+      expectLocalTimesOnly(listed)
+    })
+  })
+
+  it('AC3: update_task, add_reminder, snooze_reminder and list_constraints give every time local, none ending in Z', async () => {
+    const { run, createTask } = await server()
+    await inChicago(async () => {
+      const { id } = await createTask('Water the plants')
+
+      const updated = await run('update_task', { id, status: 'done', due_at: '2026-07-04T09:00:00' })
+      expect(JSON.parse(updated).due_at).toBe('2026-07-04T09:00:00-05:00')
+      expectLocalTimesOnly(updated)
+
+      const added = await run('add_reminder', { task_id: id, remind_at: '2026-12-05T21:00:00.000Z' })
+      expect(JSON.parse(added).remind_at).toBe('2026-12-05T15:00:00-06:00')
+      expectLocalTimesOnly(added)
+
+      const snoozed = await run('snooze_reminder', { reminder_id: JSON.parse(added).id, minutes: 30 })
+      expect(snoozed).toMatch(/^Reminder snoozed until \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}-0[56]:00$/)
+      expectLocalTimesOnly(snoozed)
+
+      await run('add_constraint', { rule: 'never book anything on Sundays', rationale: 'A made-up reason' })
+      const constraints = await run('list_constraints')
+      expectLocalTimesOnly(constraints)
+    })
   })
 
   it('AC9: update_task on an unknown id is an error, not a silent success', async () => {
@@ -88,7 +155,11 @@ describe('the reminder handlers, through runTool', () => {
     const before = auditCount()
 
     const reminder = JSON.parse(await run('add_reminder', { task_id: taskId, remind_at: '2030-01-04T09:00:00-06:00' }))
-    expect(reminder).toMatchObject({ task_id: taskId, remind_at: '2030-01-04T15:00:00.000Z', snoozed_until: null })
+    expect(reminder).toMatchObject({ task_id: taskId, snoozed_until: null })
+    expect(db.prepare('SELECT remind_at FROM task_reminders WHERE id = ?').get(reminder.id)).toEqual({
+      remind_at: '2030-01-04T15:00:00.000Z',
+    })
+    expect(Date.parse(reminder.remind_at)).toBe(Date.parse('2030-01-04T15:00:00.000Z'))
     expect(auditCount()).toBe(before + 1)
 
     const startedAt = Date.now()
