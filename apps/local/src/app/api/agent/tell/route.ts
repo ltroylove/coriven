@@ -1,3 +1,4 @@
+import { readJsonObject } from '../../../../server/json-body'
 import { requireToken } from '../../../../server/tokens'
 
 export const runtime = 'nodejs'
@@ -15,17 +16,10 @@ export async function POST(request: Request): Promise<Response> {
   const denied = await requireToken(request)
   if (denied) return denied
 
-  let body: unknown
-  try {
-    body = await request.json()
-  } catch {
-    body = undefined
-  }
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    return Response.json({ error: 'Body must be a JSON object' }, { status: 400 })
-  }
+  const body = await readJsonObject(request)
+  if (body instanceof Response) return body
 
-  const { text } = body as { text?: unknown }
+  const { text } = body
   if (typeof text !== 'string' || text.trim().length === 0) {
     return Response.json({ error: 'text must be a non-empty string' }, { status: 400 })
   }

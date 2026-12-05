@@ -1,3 +1,4 @@
+import { readJsonObject } from '../../../../../server/json-body'
 import { requireToken } from '../../../../../server/tokens'
 import { runTool } from '../../../../../server/run-tool'
 import { getTool } from '../../../../../server/tools'
@@ -17,16 +18,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ nam
   const { name } = await params
   if (!getTool(name)) return Response.json({ error: 'Unknown tool' }, { status: 404 })
 
-  let body: unknown
-  try {
-    body = await request.json()
-  } catch {
-    body = undefined
-  }
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    return Response.json({ error: 'Body must be a JSON object' }, { status: 400 })
-  }
+  const body = await readJsonObject(request)
+  if (body instanceof Response) return body
 
-  const result = await runTool({ name, input: body as Record<string, unknown>, source: 'claude-code' })
+  const result = await runTool({ name, input: body, source: 'claude-code' })
   return Response.json({ content: result.content, is_error: result.is_error }, { status: 200 })
 }
