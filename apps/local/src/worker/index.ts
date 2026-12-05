@@ -45,7 +45,10 @@ export interface WorkerOptions {
 export interface Worker {
   /** Settles when the check made at start has finished. */
   ready: Promise<void>
-  /** Clears the timer, waits for a running check, closes the database and releases the lock. */
+  /**
+   * Clears the timer, waits for a running check, closes the database and releases the lock. Every call
+   * returns the first call's promise, so none settles before that cleanup is done.
+   */
   stop(): Promise<void>
 }
 
@@ -69,6 +72,8 @@ export function startWorker(options: WorkerOptions): Worker {
 
   let running: Promise<void> | null = null
   let stopped = false
+  // The first stop's cleanup; a later call (a second Ctrl+C) waits for it rather than settling at once.
+  let stopping: Promise<void> | null = null
 
   const check = (): Promise<void> => {
     if (stopped) return Promise.resolve()
@@ -91,14 +96,17 @@ export function startWorker(options: WorkerOptions): Worker {
 
   return {
     ready,
-    async stop() {
-      if (stopped) return
+    stop() {
+      if (stopping) return stopping
       stopped = true
       timer.clearInterval(handle)
-      if (running) await running
-      if (db.open) db.close()
-      lock.release()
-      log('stopped')
+      stopping = (async () => {
+        if (running) await running
+        if (db.open) db.close()
+        lock.release()
+        log('stopped')
+      })()
+      return stopping
     },
   }
 }

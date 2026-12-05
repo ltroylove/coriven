@@ -85,6 +85,48 @@ describe('startWorker', () => {
     expect(events).toContain('stopped')
   })
 
+  it('AC7: a second stop() during a running backup waits for the first to close the database and release the lock', async () => {
+    let finishBackup!: () => void
+    const lockFile = join(root, 'worker.lock')
+    const events: string[] = []
+
+    const worker = startWorker({
+      dbPath,
+      backupDir,
+      now: () => new Date('2026-12-05T12:00:00.000Z'),
+      timer: fakeTimer().timer,
+      log: event => events.push(event),
+      openDb: path => {
+        const db = openDatabase(path)
+        // Hold the start check's backup open until the test lets it finish.
+        db.backup = (() =>
+          new Promise<void>(resolve => {
+            finishBackup = resolve
+          })) as unknown as Database.Database['backup']
+        return db
+      },
+      isAlive: () => false,
+    })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(finishBackup).toBeTypeOf('function')
+
+    let secondSettled = false
+    const first = worker.stop()
+    const second = worker.stop().then(() => {
+      secondSettled = true
+    })
+    await new Promise(resolve => setTimeout(resolve, 10))
+
+    expect(secondSettled).toBe(false)
+    expect(existsSync(lockFile)).toBe(true)
+
+    finishBackup()
+    await second
+    expect(existsSync(lockFile)).toBe(false)
+    expect(events.filter(e => e === 'stopped')).toHaveLength(1)
+    await first
+  })
+
   it('AC4: a second worker refuses to start while the first holds the lock', async () => {
     const first = startWorker({
       dbPath,

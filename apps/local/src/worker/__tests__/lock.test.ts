@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { WorkerLockedError, acquireLock, lockPath } from '../lock'
+import { EMPTY_LOCK_GRACE_MS, WorkerLockedError, acquireLock, lockPath } from '../lock'
 
 let root: string
 let path: string
@@ -51,6 +51,25 @@ describe('the worker lock', () => {
     first.release()
 
     expect(readFileSync(path, 'utf8')).toBe('2222')
+  })
+
+  it('AC4: an empty lock, a worker still writing its pid, is not taken over', () => {
+    writeFileSync(path, '')
+
+    expect(() => acquireLock(path, { pid: 2222, isAlive: () => false })).toThrow(WorkerLockedError)
+    expect(() => acquireLock(path, { pid: 2222, isAlive: () => false })).toThrow(/is starting/)
+    expect(existsSync(path)).toBe(true)
+    expect(readFileSync(path, 'utf8')).toBe('')
+  })
+
+  it('AC4: an empty lock older than the grace period, left by a worker that died writing it, is taken over', () => {
+    writeFileSync(path, '')
+    const mtime = statSync(path).mtimeMs
+
+    const lock = acquireLock(path, { pid: 2222, isAlive: () => false, now: () => mtime + EMPTY_LOCK_GRACE_MS + 1 })
+
+    expect(readFileSync(path, 'utf8')).toBe('2222')
+    lock.release()
   })
 
   it('AC4: the default liveness check sees this process as alive', () => {
