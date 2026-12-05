@@ -26,8 +26,8 @@ const SEARCH_K = 5
 /** A fact that restates a memory with one of these words deletes it (`apps/web`'s `classify`). */
 export const NEGATION = /\b(no longer|not|never|stopped|moved away|deleted|removed)\b/i
 
-/** Live memories: not superseded, and not a tombstone. */
-const LIVE = "superseded_by IS NULL AND (source IS NULL OR source <> 'tombstone')"
+/** Live memories: not superseded, and not a tombstone. A NULL source is live. */
+export const LIVE = "superseded_by IS NULL AND (source IS NULL OR source <> 'tombstone')"
 
 export type WriteAction = 'added' | 'updated' | 'deleted'
 

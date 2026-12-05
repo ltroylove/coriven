@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { IN_MEMORY, withServerDbEnv } from './db-env'
+import { DIMS, vectorAt } from './vector-at'
 
 /** `embedding.ts`, mocked: each text gets the vector the test chose for it. */
 const mock = vi.hoisted(() => ({ vectors: new Map<string, number[]>(), fail: false }))
@@ -15,16 +16,6 @@ vi.mock('../memory/embedding', () => ({
 }))
 
 withServerDbEnv(() => IN_MEMORY)
-
-const DIMS = 1536
-
-/** A unit vector at `angle` radians in the first two dimensions: cosine distance 1 - cos(Δangle). */
-function vectorAt(angle: number): number[] {
-  const v = new Array(DIMS).fill(0)
-  v[0] = Math.cos(angle)
-  v[1] = Math.sin(angle)
-  return v
-}
 
 /** cos(0.3) ≈ 0.955, a distance of 0.045: within 0.08. cos(1.2) ≈ 0.36, a distance of 0.64: far. */
 const NEAR = 0.3
