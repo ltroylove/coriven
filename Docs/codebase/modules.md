@@ -28,8 +28,8 @@ The applications, each an npm workspace:
 - `apps/web/`: the old hosted web app, now the reference only.
 - `apps/tray/`: the desktop tray.
 
-They share no code. The tray talks to the web app only over HTTP, and reads the same Supabase
-project for sign-in. The root `package.json` runs the web app and the tray with `npm run dev`,
+They share no code. The tray talks to `apps/local` only over HTTP, with a `cvn_` token the operator
+pastes into it. The root `package.json` runs the web app and the tray with `npm run dev`,
 `npm run tray:dev` and `npm run tray:build`. The root `typecheck`, `lint` and `test` scripts and the
 root `vitest.config.ts` include `apps/local`.
 
@@ -80,7 +80,7 @@ Its scripts: `dev` (`next dev --turbopack -H 127.0.0.1 -p 3201`), `build` (`next
 - **Used by:** the store (`src/db/`) by `src/server/db.ts`, which every route, the page,
   `requireToken`, `runTool` and `scripts/token.ts` use. The CLI and the MCP server (`packages/cli`)
   call the agent routes over HTTP. The tray polls `GET /api/tasks/due` and posts its snoozes to
-  `POST /api/tasks/[id]/snooze`; it points at this service from A-3b.
+  `POST /api/tasks/[id]/snooze`, on the daily instance (`http://127.0.0.1:3202`) by default.
 
 ## `apps/tray/`
 
@@ -90,22 +90,23 @@ thin shell by rule (ADR-003): no database client, no recurrence math, no busines
 | Path | What it holds |
 |---|---|
 | `src-tauri/src/main.rs` | Entry point; calls `coriven_tray_lib::run()` in `lib.rs`. |
-| `src-tauri/src/lib.rs` | `run()`: registers the autostart, opener and notification plugins and the commands the webview can `invoke`, builds the tray menu (`setup_tray`), opens the sign-in and reminder-picker windows, and starts the poll loop. `web_app_url()` reads `CORIVEN_WEB_URL`, defaulting to `https://coriven.app`. |
-| `src-tauri/src/poll.rs` | The poll loop (`start_poll_loop`, every 5 minutes): fetches `GET /api/tasks/due`, de-duplicates by `id|fire time` in a persisted cache, notifies, then runs the briefing, approvals and pattern polls and flushes queued snoozes. Has unit tests in a `mod tests`. |
-| `src-tauri/src/briefing.rs`, `approvals.rs`, `patterns.rs` | One poller each: `GET /api/briefing/today` and `POST /api/briefing/{id}/deliver`; `GET /api/approvals/pending`; `GET /api/patterns/new` and `POST /api/patterns/{id}/acknowledge`. |
-| `src-tauri/src/offline.rs` | Snoozes queued while offline, sent as `POST /api/tasks/{id}/snooze` with `{ minutes }`. |
-| `src-tauri/src/auth.rs`, `secure_store.rs` | The access token held in memory, and the refresh token in the OS secure store. |
-| `src-tauri/src/actions.rs`, `notify.rs` | Reminder actions from the picker window; native notifications. |
-| `src-tauri/tauri.conf.json`, `capabilities/default.json` | Window, bundle and CSP configuration; webview permissions. |
-| `dist/index.html`, `dist/app.js` | The webview: Supabase email/password sign-in, session refresh from the stored refresh token, autostart toggle, the reminder picker. Calls Rust through `window.__TAURI__.core.invoke`. |
-| `dist/config.example.js` | Template for `dist/config.js` (gitignored, never committed): `window.CORIVEN_CONFIG` with the Supabase URL and anon key. |
-| `scripts/bundle-deps.js` | Run before `tauri dev`/`tauri build`: copies the Supabase UMD bundle into `dist/vendor/`, and writes `dist/config.js` from `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` when those are set. |
+| `src-tauri/src/lib.rs` | `run()`: registers the autostart, opener and notification plugins and the commands the webview can `invoke` (`secure_store`, `secure_load`, `secure_delete`, `auth_status`, `set_token`, `forget_token`, `reminder_action`, `open_reminder_picker`, `close_window`), loads the stored token with `secure_load()` into `AuthState` at startup, builds the tray menu (`setup_tray`: Open App, Token…, Due reminders…, Snooze All, Toggle Autostart, Quit), opens the token and reminder-picker windows, and starts the poll loop on `auth::startup_base_url`'s URL. `DEFAULT_API_BASE_URL` is `http://127.0.0.1:3202`; `web_app_url()`, which Open App uses, reads `CORIVEN_WEB_URL`, defaulting to it. |
+| `src-tauri/src/poll.rs` | The poll loop (`start_poll_loop`, every 5 minutes): with a token from `AuthState::poll_token()`, fetches the request `build_due_request` makes (`GET {base}/api/tasks/due`, `Authorization: Bearer <token>`), de-duplicates by `id|fire time` in a persisted cache, notifies, and flushes queued snoozes. A 401 calls `token_refused` with the request's token: `mark_refused(token)` and the `coriven://auth/token-refused` event, which pauses polling until a token is set; a 401 for a token since replaced changes nothing. Does not start the briefing, approvals or pattern polls. Has unit tests in a `mod tests`. |
+| `src-tauri/src/briefing.rs`, `approvals.rs`, `patterns.rs` | One poller each, not started (the local service has no such routes): `GET /api/briefing/today` and `POST /api/briefing/{id}/deliver`; `GET /api/approvals/pending`; `GET /api/patterns/new` and `POST /api/patterns/{id}/acknowledge`. |
+| `src-tauri/src/offline.rs` | The due-payload cache, and snoozes queued while offline. `build_snooze_request` makes `POST {base}/api/tasks/{reminder id}/snooze` with the bearer token and `{ "minutes": n }`; `post_snooze` sends it. |
+| `src-tauri/src/auth.rs`, `secure_store.rs` | `AuthState`: the `cvn_` token in memory, in `no_token`, `token_set` or `token_refused` (`set_token`, `forget_token`, `mark_refused`, `poll_token`, `view`), and the `auth_status`, `set_token` and `forget_token` commands, none of which returns the token. `mark_refused(token)` clears the token only while it is still the one held. `set_token` saves its base URL to `service-url.txt` in the app-data folder; `startup_base_url` picks `CORIVEN_WEB_URL`, else that saved URL, else the default. `secure_store.rs` keeps the token in the OS secure store. |
+| `src-tauri/src/actions.rs`, `notify.rs` | Reminder actions from the picker window (a snooze 401 marks the token refused and queues the snooze; dismiss is local); native notifications. |
+| `src-tauri/tests/local_service.rs` | Integration tests on the crate's public API: the due and snooze requests, the token states and `DEFAULT_API_BASE_URL`. Run by `cargo test`, not by the root `npm test`. |
+| `src-tauri/tauri.conf.json`, `capabilities/default.json` | Window, bundle and CSP configuration (`connect-src 'self' http://127.0.0.1:3202 http://127.0.0.1:3201`); webview permissions. |
+| `dist/index.html`, `dist/app.js` | The webview: the token form (paste a `cvn_` token; Save stores it with `secure_store` and calls `set_token` with `apiBaseUrl()`; Forget calls `secure_delete` and `forget_token`), the token state from `auth_status` and the `coriven://auth/token-refused` event, the autostart toggle, the reminder picker. Calls Rust through `window.__TAURI__.core.invoke`. |
+| `dist/config.example.js` | Template for the optional `dist/config.js` (gitignored, never committed): `window.CORIVEN_CONFIG.apiBaseUrl`, `http://127.0.0.1:3202`, which `app.js` also falls back to. |
+| `scripts/bundle-deps.js` | Run before `tauri dev`/`tauri build`: reports whether `dist/config.js` exists. |
 | `gen_icons.py`, `src-tauri/icons/` | Placeholder icon generator and icons. |
 
-- **Depends on:** the web app's tray API routes; Supabase Auth (from the webview).
+- **Depends on:** `apps/local`'s tray routes, over HTTP with a `cvn_` token.
 - **Used by:** nobody in the code; it is run by the user on the desktop.
-- The tray's `README.md` is partly out of date: it describes wave 6.1.1 (menu items not yet wired,
-  Open App defaulting to `localhost:3000`), while the code has polling, auth and snooze.
+- `scripts/local/tray-local.test.mjs`, run by the root `npm test`, checks the tray's files as text: no
+  Supabase reference, the CSP, the base URL, and the pollers no longer started.
 
 ## `apps/web/`
 

@@ -94,7 +94,8 @@ Each item has a kind, which says who can do it:
 
 1. **In flight:** L-2 (#54), the MCP server, in `packages/cli`, beside the `coriven` command. It
    targets the fixed agent contract and a configurable base URL, so it carries on unchanged.
-2. **The first slice (A-1 to A-4)** next: "remind me", end to end, on the new app. A-1, A-2a, A-2b and A-3a are done. A-3b and A-4 go side by side.
+2. **The first slice (A-1 to A-4)** next: "remind me", end to end, on the new app. A-1, A-2a, A-2b and A-3a are done, and so is A-3b's code. A-3b's
+   check on the operator's PC (a reminder made through `create_task` fires in the tray) is still to do. A-4 is next.
    Nothing else is built until it works on the operator's PC.
 3. **Memory (M-1 to M-3)** after the slice.
 4. **The Claude Code setup (L-3 to L-5)**: the operator's, after A-3b. The memory split (L-4) waits
@@ -108,24 +109,6 @@ Goal: "remind me Friday at 3pm to water the plants", said through the CLI or Cla
 task and its reminder in `apps/local`, shows on a page with its source, and fires in the tray. A
 locked constraint blocks it. The data is one file outside the repository, and a backup of it
 restores.
-
-### A-3b. The tray on the local service (code)
-
-- **What:** the tray (`apps/tray`):
-  - drops its Supabase client and sign-in;
-  - keeps a pasted `cvn_` token in the OS secure store;
-  - polls `http://127.0.0.1:3202`, whose `GET /api/tasks/due` and `POST /api/tasks/[id]/snooze`
-    already answer at the paths and in the shapes the tray uses;
-  - narrows its Tauri CSP to 3202 and 3201;
-  - stops starting the briefing, approval and pattern polls, which have no routes on the local service.
-  - **No scheduler process yet.** Nothing in the slice runs on a timer: the tray decides when a
-    reminder fires, from the due route. The worker ADR-017 describes arrives with its first real
-    job: the nightly Sentinel (M-2) or the scheduled backup (B-3).
-- **Why:** reminders reach the operator through the tray.
-- **Rests on:** plan, Phase 2 item 3; ADR-014.
-- **Done when:**
-  - `cargo test` passes;
-  - on the operator's PC, a reminder created through `POST /api/agent/tools/create_task` fires in the tray at its time.
 
 ### A-4. `dev:local` for `apps/local` (code)
 
