@@ -45,8 +45,9 @@ The tray starts Coriven, so its **Start with Windows** autostart brings up the w
 
 At start the tray:
 
+- reads `service.repo_dir`. Without it, it starts nothing and says it is not configured;
 - checks `GET <base URL>/api/health` with a 2-second timeout. If the service answers (a dev session, say), it starts nothing;
-- otherwise, without `service.repo_dir` it starts nothing, and without `<repo_dir>/apps/local/.next` it starts nothing and says the app is not built;
+- otherwise, without `<repo_dir>/apps/local/.next` it starts nothing and says the app is not built;
 - otherwise it starts `npm run start -w apps/local` (the service, on 3202) and `npm run worker -w apps/local` (the worker) in `repo_dir`, with no console window. On Windows both are in one Job Object with kill-on-close, so they and their `node` children end when the tray quits or crashes.
 
 Their output goes to `service.log` in the tray's own app-data folder (`%APPDATA%\app.coriven.tray\`), replaced at each start. If one of them exits, the tray says so and does not restart it; quit and start the tray again once `service.log` shows what went wrong.
