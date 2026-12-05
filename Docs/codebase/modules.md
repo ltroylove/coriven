@@ -187,15 +187,16 @@ Its other scripts are `typecheck` (`tsc --noEmit`) and `test` (`vitest run`, `no
 
 | Path | What it holds |
 |---|---|
-| `src/index.ts` | `main(argv, io)`: dispatches the subcommands and returns an exit code; `io` carries stdin, stdout, stderr and env, so tests run it in-process. `--help` lists every subcommand; `mcp` is a placeholder for L-2 that exits 1. The bundle, built with `__CORIVEN_BIN__` defined, calls `main` with the real process. |
+| `src/index.ts` | `main(argv, io)`: dispatches the subcommands and returns an exit code; `io` carries stdin, stdout, stderr and env, so tests run it in-process. `--help` lists every subcommand; `mcp` hands off to `src/mcp.ts`. The bundle, built with `__CORIVEN_BIN__` defined, calls `main` with the real process. |
 | `src/commands.ts` | The subcommands (`context`, `context --hook`, `today`, `task add`, `remind`, `tell`, `recall`, `token set`), parsed with `node:util` `parseArgs`. `--priority` and `--repeat` are checked against `create_task`'s lists in `TOOL_DEFINITIONS` before any request. `context --hook` turns every failure into one stderr line and exit 0, with `HOOK_TIMEOUT_MS` (5000) unless `io.hookTimeoutMs` is set. |
+| `src/mcp.ts` | `coriven mcp`. `createMcpServer({ env })` builds an `@modelcontextprotocol/sdk` server whose tool list is every name in `ALL_TOOL_NAMES` with its `TOOL_DEFINITIONS` description and `input_schema`, plus `coriven_tell` and `coriven_context`; calls go through `createClient`, with the token and URL resolved per call, and every error becomes an MCP error result. `mcp(args, io)` runs it over `StdioServerTransport` until stdin ends. |
 | `src/client.ts` | `createClient({ baseUrl, token, timeoutMs })`: one function per route shape, `Authorization: Bearer` on each request, and typed errors (`UnauthorizedError`, `UnknownToolError`, `HttpStatusError`, `NetworkError`, `TimeoutError`) whose messages name the base URL and never the token. |
 | `src/config.ts` | `configPath(env, platform)`: `<APPDATA>\coriven\config.json` on Windows, `<XDG_CONFIG_HOME>/coriven/config.json` or `<HOME>/.config/coriven/config.json` elsewhere, from the `env` passed in. `resolveSettings` lets `CORIVEN_TOKEN` and `CORIVEN_URL` win over the file; the default URL is `http://localhost:3201`. `writeTokenConfig` changes only `token` and `url`, keeps every other key, and writes with mode `0o600`. |
 | `src/time.ts` | `withOffset`: an ISO 8601 time with no offset gets the machine's local offset; one with an offset or `Z` passes through; anything else is a `TimeError`. |
-| `src/__tests__/` | `stand-in.ts` (a `node:http` server on port 0 that records requests, and a temporary config folder) and the tests: `commands`, `hook`, `config` and `bundle` (builds, then runs `node coriven.js --help` from a folder under the OS temp folder). |
+| `src/__tests__/` | `stand-in.ts` (a `node:http` server on port 0 that records requests, and a temporary config folder) and the tests: `commands`, `hook`, `config`, `bundle` (builds, then runs `node coriven.js --help` from a folder under the OS temp folder) and `mcp` (the SDK's in-memory client, and the bundle as a child process over stdio). |
 
-- **Depends on:** `packages/types/` (bundled); `esbuild` to build.
-- **Used by:** Claude Code and the operator, from a terminal. L-2 adds `coriven mcp` here.
+- **Depends on:** `packages/types/` and `@modelcontextprotocol/sdk` (both bundled); `esbuild` to build.
+- **Used by:** Claude Code and the operator, from a terminal, and Claude Code through `coriven mcp`.
 
 ## `packages/types/`
 

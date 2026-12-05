@@ -92,16 +92,14 @@ Each item has a kind, which says who can do it:
 
 ## Where each item stands
 
-1. **In flight:** L-2 (#54), the MCP server, in `packages/cli`, beside the `coriven` command. It
-   targets the fixed agent contract and a configurable base URL, so it carries on unchanged.
-2. **The first slice (A-1 to A-4)** next: "remind me", end to end, on the new app. A-1, A-2a, A-2b and A-3a are done, and so is A-3b's code. A-3b's
+1. **The first slice (A-1 to A-4)** next: "remind me", end to end, on the new app. A-1, A-2a, A-2b and A-3a are done, and so is A-3b's code. A-3b's
    check on the operator's PC (a reminder made through `create_task` fires in the tray) is still to do. A-4 is next.
    Nothing else is built until it works on the operator's PC.
-3. **Memory (M-1 to M-3)** after the slice.
-4. **The Claude Code setup (L-3 to L-5)**: the operator's, after A-3b. The memory split (L-4) waits
+2. **Memory (M-1 to M-3)** after the slice.
+3. **The Claude Code setup (L-3 to L-5)**: the operator's, after A-3b. The memory split (L-4) waits
    for M-2.
-5. **Running daily and the UI (B-1 to B-3, U-1 to U-5)**: coarse until the slice has been used.
-6. **Retiring the old app (R-1) and Tester (T-1, T-2)** last.
+4. **Running daily and the UI (B-1 to B-3, U-1 to U-5)**: coarse until the slice has been used.
+5. **Retiring the old app (R-1) and Tester (T-1, T-2)** last.
 
 ## Phase 2: the first slice, "remind me" end to end
 
@@ -152,8 +150,6 @@ restores.
 - **Rests on:** plan, Phase 3; decision 004. After M-2.
 
 ## Phase 4: the CLI and Claude Code
-
-### L-2. `coriven mcp` (code) — #54
 
 ### L-3. Claude Code setup on the operator's machine (operator)
 
