@@ -37,7 +37,31 @@ impl From<keyring::Error> for StoreError {
     }
 }
 
+/// Sets the OS credential store as keyring's default, once per process.
+///
+/// keyring 4.1.3 is meant to do this inside `Entry::new`, but its check never fires, so every
+/// `Entry::new` failed with "No default store has been set".
+#[cfg(windows)]
+fn ensure_default_store() -> Result<(), StoreError> {
+    use std::sync::OnceLock;
+    static STORE: OnceLock<Result<(), String>> = OnceLock::new();
+    STORE
+        .get_or_init(|| {
+            windows_native_keyring_store::Store::new()
+                .map(|store| keyring_core::set_default_store(store))
+                .map_err(|e| format!("keyring error: {}", e))
+        })
+        .clone()
+        .map_err(|message| StoreError { message })
+}
+
+#[cfg(not(windows))]
+fn ensure_default_store() -> Result<(), StoreError> {
+    Ok(())
+}
+
 fn open_entry() -> Result<Entry, StoreError> {
+    ensure_default_store()?;
     Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT).map_err(StoreError::from)
 }
 
