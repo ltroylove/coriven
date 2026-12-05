@@ -39,7 +39,7 @@ The local-first, single-user app (ADR-017), workspace name `@personal-assistant/
 the **store** (a SQLite database through `better-sqlite3`, with `sqlite-vec` pinned to exactly
 `0.1.9`) and the **service shell**: a Next.js 15 App Router app on `127.0.0.1` with the Host and
 Origin guards, the `cvn_` tokens, `runTool` (the constraint gate and the audit), the task, reminder
-and constraint tools, the three agent routes, `GET /api/health` and a plain page at `/`. The tray's
+and constraint tools, the agent routes, `GET /api/health` and a plain page at `/`. The tray's
 routes and `dev:local` are not built yet (`Docs/open-work.md` A-3a to A-4). It depends on
 `@personal-assistant/types` for the tool definitions. `next.config.ts` lists `better-sqlite3` and `sqlite-vec` in
 `serverExternalPackages`, so the native addon is never bundled; `eslint.config.mjs` is `apps/web`'s
