@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { IN_MEMORY, withServerDbEnv } from './db-env'
+import { vectorAt } from './vector-at'
 
 /** `embedding.ts`, mocked: the query gets the vector the test chose, or the call fails. */
 const mock = vi.hoisted(() => ({ query: null as number[] | null, fail: false, calls: 0 }))
@@ -15,16 +16,6 @@ vi.mock('../memory/embedding', () => ({
 }))
 
 withServerDbEnv(() => IN_MEMORY)
-
-const DIMS = 1536
-
-/** A unit vector at `angle` radians in the first two dimensions: cosine distance 1 - cos(Δangle). */
-function vectorAt(angle: number): number[] {
-  const v = new Array(DIMS).fill(0)
-  v[0] = Math.cos(angle)
-  v[1] = Math.sin(angle)
-  return v
-}
 
 /** The similarity the tool reports for a memory at `angle` from the query: 1 − distance, 2 places. */
 const similarityAt = (angle: number) => Math.round(Math.cos(angle) * 100) / 100
