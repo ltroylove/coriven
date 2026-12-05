@@ -39,8 +39,8 @@ The local-first, single-user app (ADR-017), workspace name `@personal-assistant/
 the **store** (a SQLite database through `better-sqlite3`, with `sqlite-vec` pinned to exactly
 `0.1.9`) and the **service shell**: a Next.js 15 App Router app on `127.0.0.1` with the Host and
 Origin guards, the `cvn_` tokens, `runTool` (the constraint gate and the audit), the task, reminder
-and constraint tools, the agent routes, `GET /api/health` and a plain page at `/`. The tray's
-routes and `dev:local` are not built yet (`Docs/open-work.md` A-3a to A-4). It depends on
+and constraint tools, the agent routes, the tray's routes, `GET /api/health` and a plain page at
+`/`. `dev:local` is not built yet (`Docs/open-work.md` A-4), and there is no scheduler process. It depends on
 `@personal-assistant/types` for the tool definitions. `next.config.ts` lists `better-sqlite3` and `sqlite-vec` in
 `serverExternalPackages`, so the native addon is never bundled; `eslint.config.mjs` is `apps/web`'s
 FlatCompat config.
@@ -62,9 +62,11 @@ Its scripts: `dev` (`next dev --turbopack -H 127.0.0.1 -p 3201`), `build` (`next
 | `src/server/context.ts` | Today in the PC's time zone: `loadToday(db, now)` returns the open tasks due by the end of today (overdue included) and the reminders due today whose task is open (by `snoozed_until` when snoozed, else `remind_at`), with ids and the task's `source`, for the page. `loadAgentContext` and `renderAgentContext` give `apps/web`'s session-start summary as text and JSON, capped at `AGENT_CONTEXT_MAX_CHARS` (6000); goals, people and facts are empty until M-1 to M-3. |
 | `src/server/json-body.ts` | `readJsonObject(request)`: the body as a JSON object, or the 400 "Body must be a JSON object" that both `POST` agent routes return for an array, a string, invalid JSON or no body. |
 | `src/app/api/agent/` | The agent routes, each behind `requireToken`, keeping `apps/web`'s contract: `tools/[name]/route.ts` (`POST`: 404 for a tool not in the map, 400 for a body that is not a JSON object, else a 200 `{ content, is_error }` from `runTool` with `source: 'claude-code'`), `tell/route.ts` (`POST`: 400 without a non-empty `text`, else `{ entities: [], facts: [], failed: [] }` until M-2) and `context/route.ts` (`GET`: text, or JSON with `?format=json`). |
+| `src/server/reminders.ts` | `loadDueReminders(db, now)`: the tray's due query, `apps/web`'s without the user. Each `task_reminders` row with `remind_at` at most 24 hours after `now` (no lower bound, so an overdue one keeps coming back), not snoozed past `now`, not dismissed, on a task neither `done` nor `cancelled`, ordered by `remind_at` then `rowid`, as `{ id, task_id, remind_at, snoozed_until, dismissed_at, created_at, task: { title, status } }`. Times compare as `toISOString()` strings. |
+| `src/app/api/tasks/` | The tray's routes, each behind `requireToken`, at `apps/web`'s paths and in its shapes: `due/route.ts` (`GET`: the JSON array from `loadDueReminders` at the request's time) and `[id]/snooze/route.ts` (`POST`, `[id]` the reminder: 400 "minutes must be a positive number" unless `minutes` is a number above 0, 404 "Reminder not found" for an unknown id, each with its own failed `audit_log` row with `source: 'tray'`; otherwise `snooze_reminder` through `runTool` with `source: 'tray'`, and a 200 with the updated reminder row, or a 500 `{ error }` when the tool fails or is blocked). |
 | `src/app/layout.tsx`, `src/app/page.tsx` | The root layout, and `/`: a dynamic server component listing today's open tasks and due reminders through `loadToday`, each with its time and source. Plain markup until Phase 5. |
 | `src/app/api/health/route.ts` | `GET /api/health`, Node runtime, no token: `{ ok: true, sqlite, vec }` from `select sqlite_version(), vec_version()`. |
-| `src/server/__tests__/` | `guards` (the functions and `middleware`), `tokens`, `db` (a temp file, with the default paths mocked to throw), `health`, `run-tool` (the gate, the audit row and the source), `tools` (each ported handler through `runTool`) and `agent-routes` (the three routes, with and without a token), on throwaway databases only. `db-env.ts` points each test at its own database. |
+| `src/server/__tests__/` | `guards` (the functions and `middleware`), `tokens`, `db` (a temp file, with the default paths mocked to throw), `health`, `run-tool` (the gate, the audit row and the source), `tools` (each ported handler through `runTool`), `agent-routes` (the three routes, with and without a token), `reminders` (the due query with a fixed clock) and `tray-routes` (the due and snooze routes, with and without a token, and the snooze's audit rows), on throwaway databases only. `db-env.ts` points each test at its own database. |
 | `scripts/token.ts` | The token commands, on `src/server/db.ts`'s database: `create <name>` prints the token once, `revoke <id or name>`, `list`. |
 | `src/db/open.ts` | `openDatabase(path)`: opens the file (or `:memory:`) with WAL, `foreign_keys`, `busy_timeout`, a 64 MiB `cache_size` and `mmap_size`, and loads sqlite-vec through `vectors.ts`'s `loadVectorExtension(db)`. `defaultDatabasePath()` is `%APPDATA%\coriven\coriven.db` on Windows (`~/.config/coriven/coriven.db` elsewhere), and `defaultBackupDir()` is the `backups` folder beside it. Neither reads the disk. |
 | `src/db/migrate.ts` | `migrate(db, { dir, backupDir })`, async: applies the numbered `NNNN_*.sql` files in `dir` in order, each in its own transaction, and records each in `schema_migrations` (version, name, applied_at). A file already recorded never runs again. Before the first pending migration, a file-backed database with tables is copied with `db.backup()` to `backupDir/coriven-<UTC timestamp>-before-<version>.db`. A failing migration rolls back and throws an error naming its file. |
@@ -77,7 +79,8 @@ Its scripts: `dev` (`next dev --turbopack -H 127.0.0.1 -p 3201`), `build` (`next
   `react-dom`; `tsx` for the token commands.
 - **Used by:** the store (`src/db/`) by `src/server/db.ts`, which every route, the page,
   `requireToken`, `runTool` and `scripts/token.ts` use. The CLI and the MCP server (`packages/cli`)
-  call the agent routes over HTTP; the tray (A-3) is its next caller.
+  call the agent routes over HTTP. The tray polls `GET /api/tasks/due` and posts its snoozes to
+  `POST /api/tasks/[id]/snooze`; it points at this service from A-3b.
 
 ## `apps/tray/`
 
