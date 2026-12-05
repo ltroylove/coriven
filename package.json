@@ -8,8 +8,7 @@
   ],
   "scripts": {
     "dev": "npm run dev --workspace=apps/web",
-    "dev:local": "node scripts/local/dev-local.mjs",
-    "db:local:users": "node scripts/local/seed-test-users.mjs",
+    "dev:local": "npm run dev:local -w apps/local",
     "build": "npm run build --workspace=apps/web",
     "lint": "npm run lint --workspace=apps/web && npm run lint --workspace=apps/local",
     "typecheck": "npm run typecheck --workspace=apps/web && npm run typecheck --workspace=packages/types && npm run typecheck --workspace=apps/local && npm run typecheck --workspace=packages/cli",
