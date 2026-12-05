@@ -104,12 +104,35 @@ pub fn dedup_key(reminder: &DueReminder) -> String {
     format!("{}|{}", reminder.id, fire_time)
 }
 
-/// Compute the effective fire time string for display in the notification body.
+/// Compute the effective fire time string (UTC, as the API sent it); `notification_body` shows it
+/// in local time.
 pub fn effective_fire_time(reminder: &DueReminder) -> &str {
     reminder
         .snoozed_until
         .as_deref()
         .unwrap_or(reminder.remind_at.as_str())
+}
+
+/// The notification body for a reminder firing at `fire_time_utc`, in `now`'s zone (A-5):
+/// `Due 3:00 PM` when it falls on `now`'s local date, `Due Sun Dec 6, 3:00 PM` otherwise, and
+/// `Due <raw>` when the time does not parse. Only the display is local; the de-dup key, the
+/// notification's meta and the due request keep the UTC string.
+pub fn notification_body<Tz: chrono::TimeZone>(fire_time_utc: &str, now: &chrono::DateTime<Tz>) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    match chrono::DateTime::parse_from_rfc3339(fire_time_utc) {
+        Ok(dt) => {
+            let local = dt.with_timezone(&now.timezone());
+            let format = if local.date_naive() == now.date_naive() {
+                "%-I:%M %p"
+            } else {
+                "%a %b %-d, %-I:%M %p"
+            };
+            format!("Due {}", local.format(format))
+        }
+        Err(_) => format!("Due {}", fire_time_utc),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -382,7 +405,7 @@ async fn run_poll_cycle(app: &AppHandle, poll_state: &Arc<Mutex<PollState>>) {
     for (reminder, key) in notifications_to_fire {
         let fire_time_str = effective_fire_time(&reminder).to_string();
         let title = &reminder.task.title;
-        let body = format!("Due: {}", fire_time_str);
+        let body = notification_body(&fire_time_str, &chrono::Local::now());
         let meta = NotificationMeta {
             reminder_id: reminder.id.clone(),
             effective_fire_time: fire_time_str,

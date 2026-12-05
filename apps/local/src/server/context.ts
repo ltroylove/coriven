@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3'
+import { toLocalIso } from './time'
 
 /**
  * Today, for `GET /api/agent/context` and the page at `/`: the open tasks due by the end of today
@@ -15,8 +16,12 @@ export const AGENT_CONTEXT_MAX_CHARS = 6000
 const TRIMMED_LINE = '…(trimmed)'
 const NOTHING_SCHEDULED = 'Nothing scheduled.'
 
-export interface AgentContextTask { title: string; due: string; overdue: boolean }
-export interface AgentContextReminder { title: string; at: string }
+/**
+ * `due` and `at` are display strings (`3:00 PM`), which `coriven today` prints as they are;
+ * `due_at` and `remind_at` are the same times as local ISO-8601 with the offset (`../time`).
+ */
+export interface AgentContextTask { title: string; due: string; due_at: string; overdue: boolean }
+export interface AgentContextReminder { title: string; at: string; remind_at: string }
 export interface AgentContextGoal { title: string; momentum: string }
 export interface AgentContextPerson { name: string; description: string | null }
 
@@ -140,10 +145,15 @@ export function loadAgentContext(db: Database.Database, now: Date, timezone = lo
         return {
           title: oneLine(t.title),
           due: formatInTimezone(t.due_at, timezone, dueMs < startMs ? DATE_TIME : TIME),
+          due_at: toLocalIso(t.due_at),
           overdue: dueMs < nowMs,
         }
       }),
-      reminders: today.reminders.map(r => ({ title: oneLine(r.title), at: formatInTimezone(r.remind_at, timezone, TIME) })),
+      reminders: today.reminders.map(r => ({
+        title: oneLine(r.title),
+        at: formatInTimezone(r.remind_at, timezone, TIME),
+        remind_at: toLocalIso(r.remind_at),
+      })),
     },
     goals: [],
     people: [],

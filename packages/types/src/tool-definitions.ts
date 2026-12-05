@@ -4,6 +4,11 @@
 // objects to MCP tool definitions. Keep this file free of @anthropic-ai/sdk.
 import type { ToolDefinition, ToolName } from './tool'
 
+// What every time input in the task and reminder tools says about its zone (A-5).
+const LOCAL_TIME =
+  "The operator's local time, as ISO 8601 with no offset (read as local) or with the local offset. " +
+  'A date alone is local midnight. Never convert to UTC.'
+
 // Seeds the default tool_permissions rows. It leaves out search_email_metadata,
 // which TOOL_DEFINITIONS has; adding a name here changes those defaults.
 export const ALL_TOOL_NAMES: ToolName[] = [
@@ -50,7 +55,7 @@ export const TOOL_DEFINITIONS: Record<ToolName, ToolDefinition> = {
         },
         due_at: {
           type: 'string',
-          description: 'Deadline as ISO 8601, e.g. "2026-06-20T17:00:00". Omit if no deadline.',
+          description: `Deadline, e.g. "2026-06-20T17:00:00". ${LOCAL_TIME} Omit if no deadline.`,
         },
         reminders: {
           type: 'array',
@@ -58,13 +63,13 @@ export const TOOL_DEFINITIONS: Record<ToolName, ToolDefinition> = {
           items: {
             type: 'object',
             properties: {
-              remind_at: { type: 'string', description: 'ISO 8601 datetime for the reminder' },
+              remind_at: { type: 'string', description: `When the reminder fires. ${LOCAL_TIME}` },
               recurrence_type: {
                 type: 'string',
                 enum: ['none', 'daily', 'weekdays', 'weekly', 'monthly', 'yearly'],
                 description: 'How often to repeat. Default: none',
               },
-              recurrence_end_at: { type: 'string', description: 'When to stop repeating, ISO 8601. Optional.' },
+              recurrence_end_at: { type: 'string', description: `When to stop repeating. ${LOCAL_TIME} Optional.` },
             },
             required: ['remind_at'],
           },
@@ -85,7 +90,7 @@ export const TOOL_DEFINITIONS: Record<ToolName, ToolDefinition> = {
         description: { type: 'string' },
         priority: { type: 'string', enum: ['low', 'medium', 'high', 'urgent'] },
         status: { type: 'string', enum: ['pending', 'in_progress', 'done', 'cancelled'] },
-        due_at: { type: 'string', description: 'ISO 8601 datetime or null to clear' },
+        due_at: { type: 'string', description: `The deadline, or null to clear it. ${LOCAL_TIME}` },
       },
       required: ['id'],
     },
@@ -116,13 +121,13 @@ export const TOOL_DEFINITIONS: Record<ToolName, ToolDefinition> = {
       type: 'object',
       properties: {
         task_id: { type: 'string', description: 'Task ID (UUID) — get from list_tasks first' },
-        remind_at: { type: 'string', description: 'ISO 8601 datetime for the reminder' },
+        remind_at: { type: 'string', description: `When the reminder fires. ${LOCAL_TIME}` },
         recurrence_type: {
           type: 'string',
           enum: ['none', 'daily', 'weekdays', 'weekly', 'monthly', 'yearly'],
           description: 'How often to repeat. Default: none',
         },
-        recurrence_end_at: { type: 'string', description: 'When to stop repeating, ISO 8601. Optional.' },
+        recurrence_end_at: { type: 'string', description: `When to stop repeating. ${LOCAL_TIME} Optional.` },
       },
       required: ['task_id', 'remind_at'],
     },
