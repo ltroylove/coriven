@@ -87,15 +87,13 @@ Each item has a kind, which says who can do it:
 
 | Id | What | Why |
 |---|---|---|
-| O-1 | Delete the Supabase project | It was paused on 2026-12-04, with the Vercel project already removed and the keys rotated. It is deleted once A-3b works. |
+| O-1 | Delete the Supabase project | It was paused on 2026-12-04, with the Vercel project already removed and the keys rotated. A-3b works on the operator's PC (2026-12-05), so it can be deleted now. |
 | O-3 | Whether a backup copy leaves the PC, and where | An off-machine copy is a hosted copy (decision 007). Needed before B-3. |
 
 ## Where each item stands
 
-1. **The first slice (A-1 to A-4)**: "remind me", end to end, on the new app. A-1, A-2a, A-2b, A-3a and A-4 are done, and so is A-3b's code. A-3b's
-   check on the operator's PC (a reminder made through `create_task` fires in the tray) is still to do.
-   Nothing else is built until it works on the operator's PC.
-2. **Memory (M-1 to M-3)** after the slice.
+1. **The first slice (A-1 to A-5)**: done on 2026-12-05. See Phase 2 below.
+2. **Memory (M-1 to M-3)**: next.
 3. **The Claude Code setup (L-3 to L-5)**: the operator's, after A-3b. The memory split (L-4) waits
    for M-2.
 4. **Running daily and the UI (B-1 to B-3, U-1 to U-5)**: coarse until the slice has been used.
@@ -107,6 +105,16 @@ Goal: "remind me Friday at 3pm to water the plants", said through the CLI or Cla
 task and its reminder in `apps/local`, shows on a page with its source, and fires in the tray. A
 locked constraint blocks it. The data is one file outside the repository, and a backup of it
 restores.
+
+**Done on 2026-12-05.** On the operator's PC:
+- a reminder made through `create_task` with a local time was stored in UTC, and fired in the tray
+  at that local time;
+- the token saved in the tray once PR #78 worked around keyring 4.1.3, which never sets its default
+  store;
+- a live `db.backup()` of `coriven.db` passed `integrity_check`, and every table's row count
+  matched the original.
+
+A backup is taken only before a migration until B-3 adds a scheduled one.
 
 ## Phase 3: memory (coarse)
 
