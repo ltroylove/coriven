@@ -211,10 +211,29 @@ fn queue_path(app: &AppHandle) -> PathBuf {
 pub enum SnoozeResult {
     /// Backend accepted the snooze (2xx).
     Ok,
-    /// 401 — session expired; tray should signal a refresh.
+    /// 401 — `apps/local` refused the token; the tray marks it refused.
     Unauthorized,
     /// Network or non-401 HTTP error — enqueue for retry.
     Failed(String),
+}
+
+/// Build `POST {api_base_url}/api/tasks/{reminder_id}/snooze` with
+/// `Authorization: Bearer <token>` and the JSON body `{ "minutes": n }`.
+/// `reminder_id` is the `task_reminders` id, which is what `apps/local`'s route takes.
+///
+/// SECURITY: the token is in the Authorization header only — never in the URL, never logged.
+pub fn build_snooze_request(
+    client: &reqwest::Client,
+    api_base_url: &str,
+    reminder_id: &str,
+    minutes: u32,
+    token: &str,
+) -> Result<reqwest::Request, reqwest::Error> {
+    client
+        .post(format!("{}/api/tasks/{}/snooze", api_base_url, reminder_id))
+        .header("Authorization", format!("Bearer {token}"))
+        .json(&serde_json::json!({ "minutes": minutes }))
+        .build()
 }
 
 /// POST `{api_base_url}/api/tasks/{reminder_id}/snooze` with `{ minutes }`.
@@ -222,29 +241,31 @@ pub enum SnoozeResult {
 /// Returns `SnoozeResult::Ok` on 2xx, `SnoozeResult::Unauthorized` on 401,
 /// or `SnoozeResult::Failed` on any other error (network or non-2xx/401 HTTP).
 ///
-/// SECURITY: The access token is in the Authorization header only — never logged.
+/// SECURITY: The token is in the Authorization header only — never logged.
 pub async fn post_snooze(
     api_base_url: &str,
     reminder_id: &str,
     minutes: u32,
-    access_token: &str,
+    token: &str,
 ) -> SnoozeResult {
-    let url = format!("{}/api/tasks/{}/snooze", api_base_url, reminder_id);
     let client = reqwest::Client::new();
-    let body = serde_json::json!({ "minutes": minutes });
+    let request = match build_snooze_request(&client, api_base_url, reminder_id, minutes, token) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!(
+                "[coriven-tray] actions: snooze request could not be built for reminder={}: {}",
+                reminder_id, e
+            );
+            return SnoozeResult::Failed(format!("request: {e}"));
+        }
+    };
 
-    match client
-        .post(&url)
-        .header("Authorization", format!("Bearer {access_token}"))
-        .json(&body)
-        .send()
-        .await
-    {
+    match client.execute(request).await {
         Ok(resp) => {
             let status = resp.status();
             if status == reqwest::StatusCode::UNAUTHORIZED {
                 eprintln!(
-                    "[coriven-tray] actions: snooze 401 — token expired for reminder={}",
+                    "[coriven-tray] actions: snooze 401 — token refused for reminder={}",
                     reminder_id
                 );
                 SnoozeResult::Unauthorized

@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest'
+import { IN_MEMORY, withServerDbEnv } from './db-env'
+
+withServerDbEnv(() => IN_MEMORY)
+
+const BASE = 'http://127.0.0.1:3202'
+
+/**
+ * Fresh modules on this test's database (`withServerDbEnv` resets them before each test), and a
+ * token made on that same database, so the routes' `requireToken` knows it.
+ */
+async function server() {
+  const { getDb } = await import('../db')
+  const { createToken } = await import('../tokens')
+  const db = await getDb()
+  const token = createToken(db, 'agent-routes test')
+  const tools = await import('../../app/api/agent/tools/[name]/route')
+  const tell = await import('../../app/api/agent/tell/route')
+  const context = await import('../../app/api/agent/context/route')
+  return { db, token, tools, tell, context }
+}
+
+function post(path: string, body: string | undefined, token?: string): Request {
+  const headers: Record<string, string> = { 'content-type': 'application/json' }
+  if (token) headers.authorization = `Bearer ${token}`
+  return new Request(`${BASE}${path}`, { method: 'POST', headers, body })
+}
+
+function get(path: string, token?: string): Request {
+  return new Request(`${BASE}${path}`, { headers: token ? { authorization: `Bearer ${token}` } : {} })
+}
+
+const params = (name: string) => ({ params: Promise.resolve({ name }) })
+
+describe('POST /api/agent/tools/[name]', () => {
+  it('AC4: create_task with a valid token and body returns 200 with { content, is_error: false }', async () => {
+    const { db, token, tools } = await server()
+    expect(tools.runtime).toBe('nodejs')
+
+    const res = await tools.POST(post('/api/agent/tools/create_task', JSON.stringify({ title: 'Water the plants' }), token), params('create_task'))
+
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(Object.keys(body).sort()).toEqual(['content', 'is_error'])
+    expect(body.is_error).toBe(false)
+    expect(JSON.parse(body.content)).toMatchObject({ title: 'Water the plants', source: 'claude-code' })
+    expect(db.prepare('SELECT source FROM audit_log').all()).toEqual([{ source: 'claude-code' }])
+  })
+
+  it('AC4: a call a locked constraint blocks is still a 200, with is_error: true', async () => {
+    const { db, token, tools } = await server()
+    db.prepare("INSERT INTO constraints (id, rule, rationale, scope, locked) VALUES ('c1', 'never water plants', 'A made-up reason', 'all', 1)").run()
+
+    const res = await tools.POST(post('/api/agent/tools/create_task', JSON.stringify({ title: 'Water the plants' }), token), params('create_task'))
+
+    expect(res.status).toBe(200)
+    expect((await res.json()).is_error).toBe(true)
+  })
+
+  it('AC5: create_task without a token returns 401 and writes nothing', async () => {
+    const { db, tools } = await server()
+
+    const res = await tools.POST(post('/api/agent/tools/create_task', JSON.stringify({ title: 'Water the plants' })), params('create_task'))
+
+    expect(res.status).toBe(401)
+    expect(db.prepare('SELECT count(*) AS n FROM tasks').get()).toEqual({ n: 0 })
+  })
+
+  it('AC6: a tool not in the map returns 404, even one in the shared registry', async () => {
+    const { token, tools } = await server()
+
+    for (const name of ['save_memory', 'no_such_tool', 'toString']) {
+      const res = await tools.POST(post(`/api/agent/tools/${name}`, '{}', token), params(name))
+      expect(res.status, name).toBe(404)
+      expect(await res.json()).toEqual({ error: 'Unknown tool' })
+    }
+  })
+
+  it('AC6: a body that is not a JSON object (an array, a string, invalid JSON, none) returns 400', async () => {
+    const { db, token, tools } = await server()
+
+    for (const body of ['[]', '"a string"', '{not json', 'null', undefined]) {
+      const res = await tools.POST(post('/api/agent/tools/create_task', body, token), params('create_task'))
+      expect(res.status, String(body)).toBe(400)
+      expect(await res.json()).toEqual({ error: 'Body must be a JSON object' })
+    }
+    expect(db.prepare('SELECT count(*) AS n FROM audit_log').get()).toEqual({ n: 0 })
+  })
+})
+
+describe('POST /api/agent/tell', () => {
+  it('AC7: with a token and { text } it returns { entities: [], facts: [], failed: [] }', async () => {
+    const { token, tell } = await server()
+
+    const res = await tell.POST(post('/api/agent/tell', JSON.stringify({ text: 'The plants need water on Fridays.' }), token))
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ entities: [], facts: [], failed: [] })
+  })
+
+  it('AC7: without text it returns 400', async () => {
+    const { token, tell } = await server()
+
+    for (const body of ['{}', JSON.stringify({ text: '   ' }), JSON.stringify({ text: 42 }), '[]']) {
+      const res = await tell.POST(post('/api/agent/tell', body, token))
+      expect(res.status, body).toBe(400)
+    }
+  })
+
+  it('AC7: without a token it returns 401', async () => {
+    const { tell } = await server()
+
+    const res = await tell.POST(post('/api/agent/tell', JSON.stringify({ text: 'Anything.' })))
+
+    expect(res.status).toBe(401)
+  })
+})
+
+describe('GET /api/agent/context', () => {
+  it('AC8: lists an open task created today, as text and with ?format=json, and leaves out a done task', async () => {
+    const { token, tools, context } = await server()
+    const now = new Date().toISOString()
+    const create = async (input: Record<string, unknown>) => {
+      const res = await tools.POST(post('/api/agent/tools/create_task', JSON.stringify(input), token), params('create_task'))
+      return JSON.parse((await res.json()).content) as { id: string }
+    }
+    await create({ title: 'Water the plants', due_at: now })
+    const done = await create({ title: 'Feed the fish', due_at: now })
+    await tools.POST(post('/api/agent/tools/update_task', JSON.stringify({ id: done.id, status: 'done' }), token), params('update_task'))
+
+    const textRes = await context.GET(get('/api/agent/context', token))
+    expect(textRes.status).toBe(200)
+    expect(textRes.headers.get('content-type')).toMatch(/^text\/plain/)
+    const text = await textRes.text()
+    expect(text).toMatch(/^Today:\n- Water the plants — due /)
+    expect(text).not.toContain('Feed the fish')
+
+    const jsonRes = await context.GET(get('/api/agent/context?format=json', token))
+    expect(jsonRes.status).toBe(200)
+    const json = await jsonRes.json()
+    expect(Object.keys(json).sort()).toEqual(['facts', 'goals', 'people', 'timezone', 'today', 'trimmed'])
+    expect(json.today.tasks).toEqual([{ title: 'Water the plants', due: expect.any(String), overdue: expect.any(Boolean) }])
+    expect(json).toMatchObject({ goals: [], people: [], facts: [], trimmed: false })
+  })
+
+  it('AC8: without a token it returns 401', async () => {
+    const { context } = await server()
+    expect((await context.GET(get('/api/agent/context'))).status).toBe(401)
+  })
+})

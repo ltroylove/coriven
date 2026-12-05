@@ -22,24 +22,52 @@ Local git hooks, versioned so every clone can use them.
 
 The applications, each an npm workspace:
 
-- `apps/local/`: the local-first app being built (ADR-017). Today it holds only the store.
+- `apps/local/`: the local-first app being built (ADR-017). Today it holds the store and the
+  service shell: the guards, the tokens, `runTool` with the constraint gate and the audit, the
+  task, reminder and constraint tools, the agent routes, a health route and a page at `/`.
 - `apps/web/`: the old hosted web app, now the reference only.
 - `apps/tray/`: the desktop tray.
 
-They share no code. The tray talks to the web app only over HTTP, and reads the same Supabase
-project for sign-in. The root `package.json` runs the web app and the tray with `npm run dev`,
-`npm run tray:dev` and `npm run tray:build`. The root `typecheck` and `test` scripts and the root
-`vitest.config.ts` include `apps/local`.
+They share no code. The tray talks to `apps/local` only over HTTP, with a `cvn_` token the operator
+pastes into it. The root `package.json` runs the web app and the tray with `npm run dev`,
+`npm run tray:dev` and `npm run tray:build`. The root `typecheck`, `lint` and `test` scripts and the
+root `vitest.config.ts` include `apps/local`.
 
 ## `apps/local/`
 
-The local-first, single-user app (ADR-017), workspace name `@personal-assistant/local`, ESM. So far
-it is only the **store**: a SQLite database through `better-sqlite3`, with `sqlite-vec` pinned to
-exactly `0.1.9`. There is no Next.js app, guard, tool or route yet (`Docs/open-work.md` A-2 to A-4).
-Its scripts are `typecheck` (`tsc --noEmit`) and `test` (`vitest run`, `node` environment).
+The local-first, single-user app (ADR-017), workspace name `@personal-assistant/local`, ESM. It is
+the **store** (a SQLite database through `better-sqlite3`, with `sqlite-vec` pinned to exactly
+`0.1.9`) and the **service shell**: a Next.js 15 App Router app on `127.0.0.1` with the Host and
+Origin guards, the `cvn_` tokens, `runTool` (the constraint gate and the audit), the task, reminder
+and constraint tools, the agent routes, the tray's routes, `GET /api/health` and a plain page at
+`/`. `dev:local` is not built yet (`Docs/open-work.md` A-4), and there is no scheduler process. It depends on
+`@personal-assistant/types` for the tool definitions. `next.config.ts` lists `better-sqlite3` and `sqlite-vec` in
+`serverExternalPackages`, so the native addon is never bundled; `eslint.config.mjs` is `apps/web`'s
+FlatCompat config.
+
+Its scripts: `dev` (`next dev --turbopack -H 127.0.0.1 -p 3201`), `build` (`next build`), `start`
+(`next start -H 127.0.0.1 -p 3202`), `lint` (`next lint` over `src` and `scripts`), `typecheck`
+(`tsc --noEmit`, `src` and `scripts`), `test` (`vitest run`, `node` environment), and
+`token:create`, `token:revoke` and `token:list` (`tsx scripts/token.ts`).
 
 | Path | What it holds |
 |---|---|
+| `src/middleware.ts` | `middleware(request)`, on the Node runtime, for every path, `OPTIONS` included: applies `guardRequest` with `process.env.PORT`, which Next sets to the port it listens on under both `next dev` and `next start`. Does nothing else, so it needs no database. |
+| `src/server/guards.ts` | `checkHost(host, port)`: true only for `127.0.0.1:<port>` or `localhost:<port>` (against DNS rebinding); a missing `Host` or an unknown port is refused. `checkOrigin(origin, port)`: true for no `Origin` (the CLI and the tray send none) or `http://127.0.0.1:<port>` / `http://localhost:<port>`. `guardRequest(headers, port)` returns a plain 403, or null. No response carries an `Access-Control-Allow-*` header. |
+| `src/server/db.ts` | The server's one connection per process. `getDb()` memoises a promise, so concurrent first callers share one `openDatabase` and one `migrate`. The path is `CORIVEN_DB_PATH` or `defaultDatabasePath()`; the backup folder `CORIVEN_BACKUP_DIR` or `defaultBackupDir()`. `migrationsDir()` finds `migrations/` from the working directory (`apps/local`, or the repository root under vitest), since `import.meta.url` is not the source file once bundled. `closeDb()` closes it, for scripts and tests. Every route and script uses this module. |
+| `src/server/tokens.ts` | Tokens for every client but the browser page (ADR-016, no `user_id`), copied from `apps/web/src/lib/agent/token.ts`. `createToken(db, name)` returns `cvn_` plus 32 random bytes in base64url and stores only the SHA-256 hex in `agent_tokens`. `revokeToken(db, idOrName)` revokes by id, or else every unrevoked token with that name, and returns the count. `listTokens(db)` returns id, name and times, never a hash. `requireToken(request)` reads `Authorization: Bearer cvn_…` and returns null for a known, unrevoked token (setting `last_used_at`), or a 401. |
+| `src/server/constraints.ts` | The constraint gate's halves (ADR-007). `loadConstraints(db)` reads every `constraints` row, `locked` as a boolean. `evaluateConstraint(toolName, input, constraints)` is a copy of `apps/web`'s evaluator without `user_id`: locked first, then the oldest; a scope of `all` or one found in the tool name or input applies; it matches when a word of the rule longer than three letters appears in the tool name or the lower-cased JSON input. |
+| `src/server/run-tool.ts` | `runTool({ name, input, source })`, shaped like `apps/web`'s without the user: loads the constraints (fail-open), returns `is_error` with "Action blocked by constraint: …" on a locked match without running the handler, prefixes "Note: this action may relate to a standing constraint …" on an unlocked one, turns a thrown handler error into `is_error`, and for a write tool writes one `audit_log` row (`tool_name`, JSON `input`, `outcome` `executed`/`failed`/`blocked`, `source`). Returns `{ content, is_error }`. |
+| `src/server/tools/` | `index.ts`: `TOOLS` maps each name `apps/local` runs to its definition (unchanged from `@personal-assistant/types`'s `TOOL_DEFINITIONS`), its handler and its access (read or write, as `apps/web`'s `TOOL_ACCESS`); `getTool(name)`; `ToolCallSource` (the migration's `source` values). `tasks.ts`: `create_task` (sets `tasks.source`, writes its reminders in one transaction), `update_task`, `list_tasks`, `delete_task`, `add_reminder`, `remove_reminder`, `snooze_reminder`; the tool's `description` is the `notes` column, recurrence is not stored, and times are stored as ISO-8601 UTC (a date with no time is local midnight). `constraints.ts`: `add_constraint` (a rationale is required) and `list_constraints`. The registry's other tools are not in the map. |
+| `src/server/context.ts` | Today in the PC's time zone: `loadToday(db, now)` returns the open tasks due by the end of today (overdue included) and the reminders due today whose task is open (by `snoozed_until` when snoozed, else `remind_at`), with ids and the task's `source`, for the page. `loadAgentContext` and `renderAgentContext` give `apps/web`'s session-start summary as text and JSON, capped at `AGENT_CONTEXT_MAX_CHARS` (6000); goals, people and facts are empty until M-1 to M-3. |
+| `src/server/json-body.ts` | `readJsonObject(request)`: the body as a JSON object, or the 400 "Body must be a JSON object" that both `POST` agent routes return for an array, a string, invalid JSON or no body. |
+| `src/app/api/agent/` | The agent routes, each behind `requireToken`, keeping `apps/web`'s contract: `tools/[name]/route.ts` (`POST`: 404 for a tool not in the map, 400 for a body that is not a JSON object, else a 200 `{ content, is_error }` from `runTool` with `source: 'claude-code'`), `tell/route.ts` (`POST`: 400 without a non-empty `text`, else `{ entities: [], facts: [], failed: [] }` until M-2) and `context/route.ts` (`GET`: text, or JSON with `?format=json`). |
+| `src/server/reminders.ts` | `loadDueReminders(db, now)`: the tray's due query, `apps/web`'s without the user. Each `task_reminders` row with `remind_at` at most 24 hours after `now` (no lower bound, so an overdue one keeps coming back), not snoozed past `now`, not dismissed, on a task neither `done` nor `cancelled`, ordered by `remind_at` then `rowid`, as `{ id, task_id, remind_at, snoozed_until, dismissed_at, created_at, task: { title, status } }`. Times compare as `toISOString()` strings. |
+| `src/app/api/tasks/` | The tray's routes, each behind `requireToken`, at `apps/web`'s paths and in its shapes: `due/route.ts` (`GET`: the JSON array from `loadDueReminders` at the request's time) and `[id]/snooze/route.ts` (`POST`, `[id]` the reminder: 400 "minutes must be a positive number" unless `minutes` is a number above 0, 404 "Reminder not found" for an unknown id, each with its own failed `audit_log` row with `source: 'tray'`; otherwise `snooze_reminder` through `runTool` with `source: 'tray'`, and a 200 with the updated reminder row, or a 500 `{ error }` when the tool fails or is blocked). |
+| `src/app/layout.tsx`, `src/app/page.tsx` | The root layout, and `/`: a dynamic server component listing today's open tasks and due reminders through `loadToday`, each with its time and source. Plain markup until Phase 5. |
+| `src/app/api/health/route.ts` | `GET /api/health`, Node runtime, no token: `{ ok: true, sqlite, vec }` from `select sqlite_version(), vec_version()`. |
+| `src/server/__tests__/` | `guards` (the functions and `middleware`), `tokens`, `db` (a temp file, with the default paths mocked to throw), `health`, `run-tool` (the gate, the audit row and the source), `tools` (each ported handler through `runTool`), `agent-routes` (the three routes, with and without a token), `reminders` (the due query with a fixed clock) and `tray-routes` (the due and snooze routes, with and without a token, and the snooze's audit rows), on throwaway databases only. `db-env.ts` points each test at its own database. |
+| `scripts/token.ts` | The token commands, on `src/server/db.ts`'s database: `create <name>` prints the token once, `revoke <id or name>`, `list`. |
 | `src/db/open.ts` | `openDatabase(path)`: opens the file (or `:memory:`) with WAL, `foreign_keys`, `busy_timeout`, a 64 MiB `cache_size` and `mmap_size`, and loads sqlite-vec through `vectors.ts`'s `loadVectorExtension(db)`. `defaultDatabasePath()` is `%APPDATA%\coriven\coriven.db` on Windows (`~/.config/coriven/coriven.db` elsewhere), and `defaultBackupDir()` is the `backups` folder beside it. Neither reads the disk. |
 | `src/db/migrate.ts` | `migrate(db, { dir, backupDir })`, async: applies the numbered `NNNN_*.sql` files in `dir` in order, each in its own transaction, and records each in `schema_migrations` (version, name, applied_at). A file already recorded never runs again. Before the first pending migration, a file-backed database with tables is copied with `db.backup()` to `backupDir/coriven-<UTC timestamp>-before-<version>.db`. A failing migration rolls back and throws an error naming its file. |
 | `src/db/vectors.ts` | The only code that calls sqlite-vec (ADR-017). `loadVectorExtension(db)` loads the extension into a connection. `toBlob(v, dims = 1536)` rejects a wrong length, a non-finite value or a zero norm, normalises to unit length and returns a float32 `Buffer`; `fromBlob` reads one back. `search(db, { table, column, query, k, where?, params?, engine? })` returns `{ id, distance }[]` by ascending cosine distance, with `vec_distance_cosine`, or ranked by `1 - dot` in JavaScript with `engine: 'js'`. Table and column names must be plain identifiers; `where` is SQL written in code, its values passed in `params`. |
@@ -47,8 +75,12 @@ Its scripts are `typecheck` (`tsc --noEmit`) and `test` (`vitest run`, `node` en
 | `src/db/__tests__/` | Tests on throwaway databases only (`:memory:` or files under the OS temp folder): `open`, `migrate` (backup and restore, rollback, from migrations written to a temp folder), `schema` (the checks and the reminder cascade), `vectors` (the `toBlob` guards; sqlite-vec and JavaScript search agreeing). |
 | `migrations/0001_initial.sql` | The first schema, `STRICT` tables with no `user_id`: `tasks` (with `source`), `task_reminders` (cascading on its task, ADR-004), `constraints` (what `evaluateConstraint` reads: `rule`, `rationale`, `scope`, `locked`), `audit_log` (JSON `input`, `source`) and `agent_tokens` (only a hash, ADR-016). Ids are `TEXT`, times ISO-8601 UTC `TEXT`, booleans 0/1, and `apps/web`'s enums and `WRITE_SOURCES` become `CHECK`s. |
 
-- **Depends on:** `better-sqlite3`, `sqlite-vec`.
-- **Used by:** nothing yet; the service shell (A-2) is its first caller.
+- **Depends on:** `@personal-assistant/types`, `better-sqlite3`, `sqlite-vec`, `next`, `react`,
+  `react-dom`; `tsx` for the token commands.
+- **Used by:** the store (`src/db/`) by `src/server/db.ts`, which every route, the page,
+  `requireToken`, `runTool` and `scripts/token.ts` use. The CLI and the MCP server (`packages/cli`)
+  call the agent routes over HTTP. The tray polls `GET /api/tasks/due` and posts its snoozes to
+  `POST /api/tasks/[id]/snooze`, on the daily instance (`http://127.0.0.1:3202`) by default.
 
 ## `apps/tray/`
 
@@ -58,22 +90,23 @@ thin shell by rule (ADR-003): no database client, no recurrence math, no busines
 | Path | What it holds |
 |---|---|
 | `src-tauri/src/main.rs` | Entry point; calls `coriven_tray_lib::run()` in `lib.rs`. |
-| `src-tauri/src/lib.rs` | `run()`: registers the autostart, opener and notification plugins and the commands the webview can `invoke`, builds the tray menu (`setup_tray`), opens the sign-in and reminder-picker windows, and starts the poll loop. `web_app_url()` reads `CORIVEN_WEB_URL`, defaulting to `https://coriven.app`. |
-| `src-tauri/src/poll.rs` | The poll loop (`start_poll_loop`, every 5 minutes): fetches `GET /api/tasks/due`, de-duplicates by `id|fire time` in a persisted cache, notifies, then runs the briefing, approvals and pattern polls and flushes queued snoozes. Has unit tests in a `mod tests`. |
-| `src-tauri/src/briefing.rs`, `approvals.rs`, `patterns.rs` | One poller each: `GET /api/briefing/today` and `POST /api/briefing/{id}/deliver`; `GET /api/approvals/pending`; `GET /api/patterns/new` and `POST /api/patterns/{id}/acknowledge`. |
-| `src-tauri/src/offline.rs` | Snoozes queued while offline, sent as `POST /api/tasks/{id}/snooze` with `{ minutes }`. |
-| `src-tauri/src/auth.rs`, `secure_store.rs` | The access token held in memory, and the refresh token in the OS secure store. |
-| `src-tauri/src/actions.rs`, `notify.rs` | Reminder actions from the picker window; native notifications. |
-| `src-tauri/tauri.conf.json`, `capabilities/default.json` | Window, bundle and CSP configuration; webview permissions. |
-| `dist/index.html`, `dist/app.js` | The webview: Supabase email/password sign-in, session refresh from the stored refresh token, autostart toggle, the reminder picker. Calls Rust through `window.__TAURI__.core.invoke`. |
-| `dist/config.example.js` | Template for `dist/config.js` (gitignored, never committed): `window.CORIVEN_CONFIG` with the Supabase URL and anon key. |
-| `scripts/bundle-deps.js` | Run before `tauri dev`/`tauri build`: copies the Supabase UMD bundle into `dist/vendor/`, and writes `dist/config.js` from `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` when those are set. |
+| `src-tauri/src/lib.rs` | `run()`: registers the autostart, opener and notification plugins and the commands the webview can `invoke` (`secure_store`, `secure_load`, `secure_delete`, `auth_status`, `set_token`, `forget_token`, `reminder_action`, `open_reminder_picker`, `close_window`), loads the stored token with `secure_load()` into `AuthState` at startup, builds the tray menu (`setup_tray`: Open App, Token…, Due reminders…, Snooze All, Toggle Autostart, Quit), opens the token and reminder-picker windows, and starts the poll loop on `auth::startup_base_url`'s URL. `DEFAULT_API_BASE_URL` is `http://127.0.0.1:3202`; `web_app_url()`, which Open App uses, reads `CORIVEN_WEB_URL`, defaulting to it. |
+| `src-tauri/src/poll.rs` | The poll loop (`start_poll_loop`, every 5 minutes): with a token from `AuthState::poll_token()`, fetches the request `build_due_request` makes (`GET {base}/api/tasks/due`, `Authorization: Bearer <token>`), de-duplicates by `id|fire time` in a persisted cache, notifies, and flushes queued snoozes. A 401 calls `token_refused` with the request's token: `mark_refused(token)` and the `coriven://auth/token-refused` event, which pauses polling until a token is set; a 401 for a token since replaced changes nothing. Does not start the briefing, approvals or pattern polls. Has unit tests in a `mod tests`. |
+| `src-tauri/src/briefing.rs`, `approvals.rs`, `patterns.rs` | One poller each, not started (the local service has no such routes): `GET /api/briefing/today` and `POST /api/briefing/{id}/deliver`; `GET /api/approvals/pending`; `GET /api/patterns/new` and `POST /api/patterns/{id}/acknowledge`. |
+| `src-tauri/src/offline.rs` | The due-payload cache, and snoozes queued while offline. `build_snooze_request` makes `POST {base}/api/tasks/{reminder id}/snooze` with the bearer token and `{ "minutes": n }`; `post_snooze` sends it. |
+| `src-tauri/src/auth.rs`, `secure_store.rs` | `AuthState`: the `cvn_` token in memory, in `no_token`, `token_set` or `token_refused` (`set_token`, `forget_token`, `mark_refused`, `poll_token`, `view`), and the `auth_status`, `set_token` and `forget_token` commands, none of which returns the token. `mark_refused(token)` clears the token only while it is still the one held. `set_token` saves its base URL to `service-url.txt` in the app-data folder; `startup_base_url` picks `CORIVEN_WEB_URL`, else that saved URL, else the default. `secure_store.rs` keeps the token in the OS secure store. |
+| `src-tauri/src/actions.rs`, `notify.rs` | Reminder actions from the picker window (a snooze 401 marks the token refused and queues the snooze; dismiss is local); native notifications. |
+| `src-tauri/tests/local_service.rs` | Integration tests on the crate's public API: the due and snooze requests, the token states and `DEFAULT_API_BASE_URL`. Run by `cargo test`, not by the root `npm test`. |
+| `src-tauri/tauri.conf.json`, `capabilities/default.json` | Window, bundle and CSP configuration (`connect-src 'self' http://127.0.0.1:3202 http://127.0.0.1:3201`); webview permissions. |
+| `dist/index.html`, `dist/app.js` | The webview: the token form (paste a `cvn_` token; Save stores it with `secure_store` and calls `set_token` with `apiBaseUrl()`; Forget calls `secure_delete` and `forget_token`), the token state from `auth_status` and the `coriven://auth/token-refused` event, the autostart toggle, the reminder picker. Calls Rust through `window.__TAURI__.core.invoke`. |
+| `dist/config.example.js` | Template for the optional `dist/config.js` (gitignored, never committed): `window.CORIVEN_CONFIG.apiBaseUrl`, `http://127.0.0.1:3202`, which `app.js` also falls back to. |
+| `scripts/bundle-deps.js` | Run before `tauri dev`/`tauri build`: reports whether `dist/config.js` exists. |
 | `gen_icons.py`, `src-tauri/icons/` | Placeholder icon generator and icons. |
 
-- **Depends on:** the web app's tray API routes; Supabase Auth (from the webview).
+- **Depends on:** `apps/local`'s tray routes, over HTTP with a `cvn_` token.
 - **Used by:** nobody in the code; it is run by the user on the desktop.
-- The tray's `README.md` is partly out of date: it describes wave 6.1.1 (menu items not yet wired,
-  Open App defaulting to `localhost:3000`), while the code has polling, auth and snooze.
+- `scripts/local/tray-local.test.mjs`, run by the root `npm test`, checks the tray's files as text: no
+  Supabase reference, the CSP, the base URL, and the pollers no longer started.
 
 ## `apps/web/`
 

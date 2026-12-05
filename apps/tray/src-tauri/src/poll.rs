@@ -18,13 +18,29 @@ use tokio::time;
 
 use crate::{
     actions::ActionState,
-    approvals::{ApprovalAlertState, run_approvals_poll},
-    auth::{AuthState, AuthStatus},
-    briefing::{BriefingSessionGuard, run_briefing_poll},
+    auth::AuthState,
     notify::{dispatch_notification, NotificationMeta},
     offline::{DueCache, SnoozeResult, post_snooze},
-    patterns::run_patterns_poll,
 };
+
+/// The event the webview listens for to show "token refused".
+pub const TOKEN_REFUSED_EVENT: &str = "coriven://auth/token-refused";
+
+/// `apps/local` answered 401 to a request sent with `token`: clear that token so
+/// polling pauses, and tell the webview. A token saved since the request started
+/// is kept (`AuthState::mark_refused`).
+pub(crate) fn token_refused(app: &AppHandle, token: &str) {
+    let cleared = app
+        .try_state::<AuthState>()
+        .map(|auth| auth.mark_refused(token))
+        .unwrap_or(false);
+    if !cleared {
+        eprintln!("[coriven-tray] auth: 401 for a token since replaced — ignored");
+        return;
+    }
+    eprintln!("[coriven-tray] auth: token refused by the local service — polling paused");
+    let _ = app.emit(TOKEN_REFUSED_EVENT, ());
+}
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -200,21 +216,14 @@ fn try_load_cache(path: &std::path::Path) -> Option<HashSet<String>> {
 
 /// Shared poll state — accessible from the background Tokio task.
 pub struct PollState {
-    /// Base URL for the Coriven web API (e.g. http://localhost:3000 in dev).
+    /// Base URL of the local service (`DEFAULT_API_BASE_URL`, `http://127.0.0.1:3202`,
+    /// unless `CORIVEN_WEB_URL` or the webview's `apiBaseUrl` says otherwise).
     pub api_base_url: String,
-    /// Wave 6.3.2: per-session briefing notification guard (not persisted).
-    pub briefing_guard: BriefingSessionGuard,
-    /// Wave 6.3.2: in-memory approval alert de-dup state (not persisted).
-    pub approval_alert_state: ApprovalAlertState,
 }
 
 impl PollState {
     pub fn new(api_base_url: String) -> Self {
-        PollState {
-            api_base_url,
-            briefing_guard: BriefingSessionGuard::new(),
-            approval_alert_state: ApprovalAlertState::new(),
-        }
+        PollState { api_base_url }
     }
 }
 
@@ -223,8 +232,8 @@ impl PollState {
 /// Fires immediately at startup (so reminders that fell due while the tray was
 /// off are delivered on launch), then repeats every `POLL_INTERVAL`.
 ///
-/// The loop only polls when auth state is `SignedIn`. Other states are skipped
-/// silently so no error is logged on a fresh launch before sign-in.
+/// A cycle polls only when `AuthState::poll_token()` gives a token (`token_set`).
+/// Otherwise it returns silently, so polling is paused until a token is set.
 pub fn start_poll_loop(app: AppHandle, poll_state: Arc<Mutex<PollState>>) {
     tokio::spawn(async move {
         // Immediate startup poll.
@@ -245,28 +254,13 @@ pub fn start_poll_loop(app: AppHandle, poll_state: Arc<Mutex<PollState>>) {
 /// Wave 6.2.2 additions:
 ///   - On poll failure, activates cached-data mode and fires from the last payload.
 ///   - On successful poll, flushes the snooze retry queue (reconnect reconciliation).
-///   - On 401, emits a token-refresh signal to the webview.
+///   - On 401, marks the token refused (pausing polling) and tells the webview.
 async fn run_poll_cycle(app: &AppHandle, poll_state: &Arc<Mutex<PollState>>) {
-    // Read auth state. If not signed in, skip silently.
+    // Read the token. With none (no token, or refused), skip silently.
     let (token, api_base_url) = {
-        let auth_state = app.state::<AuthState>();
-        let (status, opt_token) = match auth_state.get_session() {
-            Ok(pair) => pair,
-            Err(_) => {
-                eprintln!("[coriven-tray] poll: auth state lock poisoned — skipping cycle");
-                return;
-            }
-        };
-        if status != AuthStatus::SignedIn {
-            // Not an error — user may not have signed in yet.
-            return;
-        }
-        let token = match opt_token {
+        let token = match app.state::<AuthState>().poll_token() {
             Some(t) => t,
-            None => {
-                eprintln!("[coriven-tray] poll: signed_in state but no token — skipping cycle");
-                return;
-            }
+            None => return,
         };
         let base = {
             let ps = match poll_state.lock() {
@@ -281,7 +275,6 @@ async fn run_poll_cycle(app: &AppHandle, poll_state: &Arc<Mutex<PollState>>) {
         (token, base)
     };
 
-    let url = format!("{}/api/tasks/due", api_base_url);
     eprintln!("[coriven-tray] poll: fetching due reminders");
 
     // Load the due-payload cache (used for offline fallback and for recording the
@@ -289,7 +282,7 @@ async fn run_poll_cycle(app: &AppHandle, poll_state: &Arc<Mutex<PollState>>) {
     let mut due_cache = DueCache::load(app);
 
     // Fetch due reminders from the backend.
-    let reminders = match fetch_due_reminders(&url, &token).await {
+    let reminders = match fetch_due_reminders(&api_base_url, &token).await {
         Ok(r) => {
             // Successful poll: update the cache and flush any queued snoozes.
             let was_offline = due_cache.is_offline;
@@ -302,12 +295,9 @@ async fn run_poll_cycle(app: &AppHandle, poll_state: &Arc<Mutex<PollState>>) {
             r
         }
         Err(FetchError::Unauthorized) => {
-            // 401: token expired. Signal the webview to refresh.
-            eprintln!(
-                "[coriven-tray] poll: 401 received — emitting auth refresh-needed event"
-            );
-            let _ = app.emit("coriven://auth/refresh-needed", ());
-            // Fall back to the cached payload so reminders still fire.
+            // 401: the local service refused the token. Pause polling until a new one is set.
+            token_refused(app, &token);
+            // Fall back to the cached payload so reminders still fire this cycle.
             due_cache.mark_offline(app);
             due_cache.reminders.clone()
         }
@@ -424,125 +414,8 @@ async fn run_poll_cycle(app: &AppHandle, poll_state: &Arc<Mutex<PollState>>) {
         due_cache.is_offline
     );
 
-    // Wave 6.3.2: briefing and approval channels.
-    // These run on every poll cycle using the same signed-in gate and token
-    // already resolved above. Failures in these channels are fully isolated —
-    // a briefing or approval poll failure never affects the reminder channel.
-    //
-    // We do NOT run these channels when offline (due_cache.is_offline) because
-    // their data is not cacheable: the briefing delivered flag and approval queue
-    // are live server state, not a re-fireable payload. Skipping during offline
-    // is the correct thin-shell behavior — they reconcile on next successful poll.
-    if !due_cache.is_offline {
-        // Run briefing channel (lock-free-across-await pattern — see function doc).
-        run_briefing_poll_with_state(app, poll_state, &token).await;
-
-        // Run approvals channel (same lock-free-across-await pattern).
-        run_approvals_poll_with_state(app, poll_state, &token).await;
-
-        // Wave 7.1.1: Run patterns channel.
-        // Errors are fully isolated — a pattern poll failure never affects the
-        // reminder, briefing, or approval channels. run_patterns_poll handles its
-        // own error logging and never panics.
-        run_patterns_poll(app, &token, &api_base_url).await;
-    } else {
-        eprintln!(
-            "[coriven-tray] poll: offline — skipping briefing, approval, and patterns channels (no cacheable state)"
-        );
-    }
-}
-
-/// Run the briefing poll with shared PollState, using a lock-free-across-await pattern.
-///
-/// Mutex guards cannot be held across `.await` points in Rust — doing so would
-/// block the executor or cause a runtime panic. The solution is the snapshot/writeback
-/// pattern used throughout this module (same as `flush_snooze_queue`):
-///
-///   1. Lock → snapshot mutable state → release lock
-///   2. Perform all async I/O (no lock held)
-///   3. Lock → write back any state changes → release lock
-///
-/// `run_poll_cycle` is the sole caller and runs in a single Tokio task, so there
-/// is no concurrent mutation of `poll_state` during this function's execution.
-async fn run_briefing_poll_with_state(
-    app: &AppHandle,
-    poll_state: &Arc<Mutex<PollState>>,
-    token: &str,
-) {
-    // Step 1: snapshot guard state and base URL (lock → read → release).
-    let (already_notified_ids, base_url) = {
-        match poll_state.lock() {
-            Ok(ps) => {
-                let ids = ps.briefing_guard.notified_ids.clone();
-                (ids, ps.api_base_url.clone())
-            }
-            Err(_) => {
-                eprintln!("[coriven-tray] briefing: poll_state lock poisoned — skipping");
-                return;
-            }
-        }
-    };
-
-    // Reconstruct a temporary guard from the snapshot — no lock held during await.
-    let mut temp_guard = BriefingSessionGuard::new();
-    for id in &already_notified_ids {
-        temp_guard.mark_notified(id.clone());
-    }
-
-    // Step 2: async poll (no lock held across any await point).
-    run_briefing_poll(app, &mut temp_guard, token, &base_url).await;
-
-    // Step 3: write back any newly notified ids (lock → update → release).
-    let newly_notified: Vec<String> = temp_guard
-        .notified_ids
-        .iter()
-        .filter(|id| !already_notified_ids.contains(*id))
-        .cloned()
-        .collect();
-
-    if !newly_notified.is_empty() {
-        if let Ok(mut ps) = poll_state.lock() {
-            for id in newly_notified {
-                ps.briefing_guard.mark_notified(id);
-            }
-        }
-    }
-}
-
-/// Run the approvals poll with shared PollState, using the lock-free-across-await pattern.
-///
-/// Same snapshot/writeback design as `run_briefing_poll_with_state` — see that
-/// function's doc for the rationale.
-async fn run_approvals_poll_with_state(
-    app: &AppHandle,
-    poll_state: &Arc<Mutex<PollState>>,
-    token: &str,
-) {
-    // Step 1: snapshot alerted_ids set and base_url (lock → read → release).
-    let (alerted_ids_snapshot, base_url) = {
-        match poll_state.lock() {
-            Ok(ps) => {
-                let ids = ps.approval_alert_state.alerted_ids.clone();
-                (ids, ps.api_base_url.clone())
-            }
-            Err(_) => {
-                eprintln!("[coriven-tray] approvals: poll_state lock poisoned — skipping");
-                return;
-            }
-        }
-    };
-
-    // 2. Reconstruct a local alert state from the snapshot.
-    let mut temp_state = crate::approvals::ApprovalAlertState::new();
-    temp_state.alerted_ids = alerted_ids_snapshot;
-
-    // 3. Run the async approvals poll (no lock held).
-    run_approvals_poll(app, &mut temp_state, token, &base_url).await;
-
-    // 4. Write back the updated alerted_ids (lock → replace → release).
-    if let Ok(mut ps) = poll_state.lock() {
-        ps.approval_alert_state.alerted_ids = temp_state.alerted_ids;
-    }
+    // The briefing, approval and pattern channels (briefing.rs, approvals.rs,
+    // patterns.rs) are not started: the local service has no such routes yet (A-3b).
 }
 
 /// Drain the snooze retry queue on reconnect (FIFO, exactly-once on 2xx).
@@ -585,9 +458,9 @@ async fn flush_snooze_queue(
                 delivered.push(entry.reminder_id.clone());
             }
             SnoozeResult::Unauthorized => {
-                // Token expired again mid-flush — signal refresh and stop.
+                // The token was refused mid-flush — mark it refused and stop.
                 eprintln!("[coriven-tray] poll: 401 during queue flush — stopping flush");
-                let _ = app.emit("coriven://auth/refresh-needed", ());
+                token_refused(app, token);
                 break;
             }
             SnoozeResult::Failed(ref e) => {
@@ -608,25 +481,32 @@ async fn flush_snooze_queue(
     }
 }
 
-/// Fetch due reminders from the API.
+/// Build `GET {api_base_url}/api/tasks/due` with `Authorization: Bearer <token>`.
 ///
-/// Wave 6.2.2: On 401, returns `FetchError::Unauthorized` so the caller can
-/// emit `coriven://auth/refresh-needed` to the webview. Token refresh requires
-/// the webview's Supabase JS client — Rust cannot call Supabase directly without
-/// embedding the JS SDK. The webview listens for the event, calls
-/// `supabase.auth.refreshSession()`, and on success calls `notify_signed_in`
-/// with the new token. The next poll cycle then succeeds automatically.
+/// SECURITY: the token is in the Authorization header only — never in the URL, never logged.
+pub fn build_due_request(
+    client: &reqwest::Client,
+    api_base_url: &str,
+    token: &str,
+) -> Result<reqwest::Request, reqwest::Error> {
+    client
+        .get(format!("{}/api/tasks/due", api_base_url))
+        .header("Authorization", format!("Bearer {token}"))
+        .build()
+}
+
+/// Fetch due reminders from the local service.
+///
+/// On 401, returns `FetchError::Unauthorized`; the caller marks the token refused.
 async fn fetch_due_reminders(
-    url: &str,
-    access_token: &str,
+    api_base_url: &str,
+    token: &str,
 ) -> Result<Vec<DueReminder>, FetchError> {
     let client = reqwest::Client::new();
-    // SECURITY: Bearer token is in the Authorization header only — not in the URL,
-    // not in any log line below.
+    let request = build_due_request(&client, api_base_url, token)
+        .map_err(|e| FetchError::Network(e.to_string()))?;
     let response = client
-        .get(url)
-        .header("Authorization", format!("Bearer {access_token}"))
-        .send()
+        .execute(request)
         .await
         .map_err(|e| FetchError::Network(e.to_string()))?;
 
@@ -662,7 +542,7 @@ impl std::fmt::Display for FetchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             FetchError::Network(e) => write!(f, "network: {e}"),
-            FetchError::Unauthorized => write!(f, "unauthorized (401) — session expired; refresh-needed emitted"),
+            FetchError::Unauthorized => write!(f, "unauthorized (401) — token refused"),
             FetchError::HttpError(code) => write!(f, "http {code}"),
             FetchError::ParseError(e) => write!(f, "parse error: {e}"),
         }

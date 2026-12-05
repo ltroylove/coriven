@@ -4,15 +4,32 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "next dev --turbopack -H 127.0.0.1 -p 3201",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 3202",
+    "lint": "next lint --dir src --dir scripts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "token:create": "tsx scripts/token.ts create",
+    "token:revoke": "tsx scripts/token.ts revoke",
+    "token:list": "tsx scripts/token.ts list"
   },
   "dependencies": {
+    "@personal-assistant/types": "*",
     "better-sqlite3": "^13.2.0",
+    "next": "^15.2.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
     "sqlite-vec": "0.1.9"
   },
   "devDependencies": {
+    "@eslint/eslintrc": "^3.3.5",
     "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.0.0",
+    "@types/react": "^19.0.0",
+    "eslint": "^9.0.0",
+    "eslint-config-next": "^15.2.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.8.2",
     "vitest": "^4.1.9"
   }

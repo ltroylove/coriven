@@ -92,7 +92,8 @@ Each item has a kind, which says who can do it:
 
 ## Where each item stands
 
-1. **The first slice (A-1 to A-4)** next: "remind me", end to end, on the new app. A-1 is done. The order is A-2a, A-2b, A-3a, then A-3b and A-4 side by side.
+1. **The first slice (A-1 to A-4)** next: "remind me", end to end, on the new app. A-1, A-2a, A-2b and A-3a are done, and so is A-3b's code. A-3b's
+   check on the operator's PC (a reminder made through `create_task` fires in the tray) is still to do. A-4 is next.
    Nothing else is built until it works on the operator's PC.
 2. **Memory (M-1 to M-3)** after the slice.
 3. **The Claude Code setup (L-3 to L-5)**: the operator's, after A-3b. The memory split (L-4) waits
@@ -107,70 +108,6 @@ task and its reminder in `apps/local`, shows on a page with its source, and fire
 locked constraint blocks it. The data is one file outside the repository, and a backup of it
 restores.
 
-### A-2a. The service shell: the app, the guards and the tokens (code)
-
-- **What:** the Next.js app in `apps/local`, on `127.0.0.1`.
-  - `serverExternalPackages` keeps the native addon out of the bundle.
-  - `src/server/db.ts` opens one connection per process, at `CORIVEN_DB_PATH` or the default, and migrates it.
-  - **The guards, in middleware:**
-    - refuse any `Host` other than `127.0.0.1:<port>` or `localhost:<port>`;
-    - refuse a foreign `Origin`;
-    - send no CORS headers.
-  - **`requireToken`** for route handlers. Tokens are `cvn_`, and only their hash is stored.
-  - **Token commands:** `token:create`, `token:revoke` and `token:list`.
-  - **`GET /api/health`**, which shows the SQLite and sqlite-vec versions.
-  - **Scripts:** `dev` on 3201 and `start` on 3202, both with `-H 127.0.0.1`.
-- **Why:** every later route relies on the guards and the tokens.
-- **Rests on:** plan, Phase 2 item 2; decisions 001 and 007; ADR-016; ADR-017.
-- **Done when:**
-  - tests show a wrong `Host`, a foreign `Origin`, a missing token and a revoked token each refused;
-  - the health route answers under both `next dev --turbopack` and `next start`.
-
-  After A-1.
-
-### A-2b. The service shell: the tools and the agent routes (code)
-
-- **What:**
-  - **`runTool({ name, input, source })`**, borrowed from `apps/web`, without the user: it loads the constraints, blocks a locked match (ADR-007), runs the handler, and writes the audit row with its `source`.
-  - **The task, reminder and constraint tools**, from the shared registry, on SQLite.
-  - **The three agent routes, keeping the fixed contract:**
-    - `tools/:name` runs `runTool` with `source: 'claude-code'`;
-    - `tell` returns `{entities: [], facts: [], failed: []}` until M-2;
-    - `context` holds today's tasks and reminders only, until M-3.
-  - **A minimal page** at `/`: today's tasks and due reminders, each with its source.
-- **Why:** the CLI and Claude Code need the agent routes, and the gate and the audit hold for every write.
-- **Rests on:** plan, Phase 2 item 2; decisions 001, 003 and 007; ADR-007; ADR-009.
-- **Done when:** a locked constraint blocks a tool call, the audit row records `source`, and the agent routes keep their shapes.
-
-  After A-2a.
-
-### A-3a. The tray's routes (code)
-
-- **What:** `GET /api/tasks/due` and `POST /api/tasks/[id]/snooze`, behind the token, at the paths and in the shapes the tray already uses.
-  - **No scheduler process yet.** Nothing in the slice runs on a timer: the tray decides when a reminder fires, from the due route.
-  - The worker ADR-017 describes arrives with its first real job: the nightly Sentinel (M-2) or the scheduled backup (B-3).
-- **Why:** the tray is how reminders arrive.
-- **Rests on:** plan, Phase 2 item 3.
-- **Done when:** a test drives the due query with a fixed clock, and snooze is audited with `source: 'tray'`.
-
-  After A-2b.
-
-### A-3b. The tray on the local service (code)
-
-- **What:** the tray (`apps/tray`):
-  - drops its Supabase client and sign-in;
-  - keeps a pasted `cvn_` token in the OS secure store;
-  - polls `http://127.0.0.1:3202`;
-  - narrows its Tauri CSP to 3202 and 3201;
-  - stops starting the briefing, approval and pattern polls, which have no routes on the local service.
-- **Why:** reminders reach the operator through the tray.
-- **Rests on:** plan, Phase 2 item 3; ADR-014.
-- **Done when:**
-  - `cargo test` passes;
-  - on the operator's PC, a reminder created through `POST /api/agent/tools/create_task` fires in the tray at its time.
-
-  After A-3a.
-
 ### A-4. `dev:local` for `apps/local` (code)
 
 - **What:** `npm run dev:local` runs `apps/local` on **3200** against a throwaway database file
@@ -184,7 +121,7 @@ restores.
 - **Why:** Developer and Tester need the app running where a mistake costs nothing.
 - **Rests on:** plan, Phase 2 item 4.
 - **Done when:** a test shows `dev:local` refuses a database path inside `%APPDATA%\coriven\`, and
-  the page on 3200 shows the seeded tasks. After A-3a, whose due route its check uses.
+  the page on 3200 shows the seeded tasks; its check uses the due route.
 
 ## Phase 3: memory (coarse)
 
