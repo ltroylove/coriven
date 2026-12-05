@@ -36,11 +36,11 @@ function resolveConstraints(db: Database.Database, { name, source }: RunToolPara
   }
 }
 
-function runGated(
+async function runGated(
   db: Database.Database,
   { name, input, source }: RunToolParams,
   active: Constraint[],
-): { result: RunToolResult; status: RunStatus } {
+): Promise<{ result: RunToolResult; status: RunStatus }> {
   const gate = evaluateConstraint(name, input, active)
 
   if (gate.matched && gate.isLocked) {
@@ -64,7 +64,8 @@ function runGated(
     handled = { content: `Unknown tool: ${name}`, is_error: true }
   } else {
     try {
-      handled = tool.handler(db, input, source)
+      // Awaited inside the try, so a rejected Promise is caught exactly like a throw.
+      handled = await tool.handler(db, input, source)
     } catch (err) {
       handled = { content: `Tool error: ${err instanceof Error ? err.message : String(err)}`, is_error: true }
     }
@@ -96,7 +97,7 @@ export async function runTool(params: RunToolParams): Promise<RunToolResult> {
   const { name, source } = params
 
   const active = resolveConstraints(db, params)
-  const { result, status } = runGated(db, params, active)
+  const { result, status } = await runGated(db, params, active)
 
   const audited = getTool(name)?.access === 'write'
   if (audited) auditWrite(db, params, status)

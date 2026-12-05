@@ -16,6 +16,8 @@
     "token:list": "tsx scripts/token.ts list"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.105.0",
+    "@google/genai": "^3.7.0",
     "@personal-assistant/types": "*",
     "better-sqlite3": "^13.2.0",
     "next": "^15.2.0",
