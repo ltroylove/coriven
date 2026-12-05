@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { HandlerResult, ToolHandler } from '../tools'
 import { IN_MEMORY, withServerDbEnv } from './db-env'
 
 withServerDbEnv(() => IN_MEMORY)
@@ -120,5 +121,61 @@ describe('runTool: the write and its audit row', () => {
     expect(result.is_error).toBe(true)
     expect(count(db, 'tasks')).toBe(0)
     expect(auditRows(db)).toEqual([expect.objectContaining({ outcome: 'failed' })])
+  })
+})
+
+describe('runTool: an async handler (M-2a)', () => {
+  /**
+   * Swaps create_task's handler, in this test's fresh registry, for `handler`. `getTool` reads
+   * `TOOLS` at call time, and `withServerDbEnv` resets modules, so the swap ends with the test.
+   */
+  async function withAsyncCreateTask(handler: ToolHandler) {
+    const { TOOLS } = await import('../tools')
+    const original = TOOLS.create_task
+    if (!original) throw new Error('create_task is not registered')
+    TOOLS.create_task = { ...original, handler }
+    return server()
+  }
+
+  it('M-2a AC1: a write handler that resolves returns its content and leaves one executed audit row with the source', async () => {
+    const handler = vi.fn(async () => ({ content: 'done later', is_error: false }))
+    const { db, runTool } = await withAsyncCreateTask(handler)
+
+    const result = await runTool({ name: 'create_task', input: { title: 'Water the plants' }, source: 'claude-code' })
+
+    expect(result).toEqual({ content: 'done later', is_error: false })
+    expect(handler).toHaveBeenCalledTimes(1)
+    const audit = auditRows(db)
+    expect(audit).toHaveLength(1)
+    expect(audit[0]).toMatchObject({ tool_name: 'create_task', outcome: 'executed', source: 'claude-code' })
+  })
+
+  it('M-2a AC2: a locked matching constraint blocks an async handler, which is never called', async () => {
+    const handler = vi.fn(async () => ({ content: 'should not run', is_error: false }))
+    const { db, runTool } = await withAsyncCreateTask(handler)
+    addConstraint(db, 'never schedule gardening chores', true)
+
+    const result = await runTool({ name: 'create_task', input: { title: 'Water the gardening beds' }, source: 'claude-code' })
+
+    expect(handler).not.toHaveBeenCalled()
+    expect(result.is_error).toBe(true)
+    expect(result.content).toMatch(/^Action blocked by constraint: "never schedule gardening chores"/)
+    const audit = auditRows(db)
+    expect(audit).toHaveLength(1)
+    expect(audit[0]).toMatchObject({ tool_name: 'create_task', outcome: 'blocked', source: 'claude-code' })
+  })
+
+  it('M-2a AC3: an async handler that rejects gives a Tool error result, not a throw, and one failed audit row', async () => {
+    const handler = vi.fn(async (): Promise<HandlerResult> => {
+      throw new Error('the model was unreachable')
+    })
+    const { db, runTool } = await withAsyncCreateTask(handler)
+
+    const result = await runTool({ name: 'create_task', input: { title: 'Water the plants' }, source: 'claude-code' })
+
+    expect(result).toEqual({ content: 'Tool error: the model was unreachable', is_error: true })
+    const audit = auditRows(db)
+    expect(audit).toHaveLength(1)
+    expect(audit[0]).toMatchObject({ tool_name: 'create_task', outcome: 'failed', source: 'claude-code' })
   })
 })

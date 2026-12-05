@@ -39,8 +39,15 @@ export interface HandlerResult {
   is_error: boolean
 }
 
-/** Runs on the one connection; may throw, and `runTool` turns a throw into `is_error`. */
-export type ToolHandler = (db: Database.Database, input: Record<string, unknown>, source?: ToolCallSource) => HandlerResult
+/**
+ * Runs on the one connection. It may return its result or a Promise of it (an embedding or a model
+ * call awaits); it may throw or reject, and `runTool` turns either into `is_error`.
+ */
+export type ToolHandler = (
+  db: Database.Database,
+  input: Record<string, unknown>,
+  source?: ToolCallSource,
+) => HandlerResult | Promise<HandlerResult>
 
 export interface LocalTool {
   definition: ToolDefinition
