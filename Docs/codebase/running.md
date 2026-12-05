@@ -16,7 +16,7 @@ How to install, check and start the code. The commands a Doctrine Developer run 
 | Test | `npm test` | `vitest run` in `packages/types`, then in `apps/web`, then `node --test "scripts/local/*.test.mjs"`. |
 | Test some files | `npx vitest run {files}` | From the root; the root `vitest.config.ts` names both workspaces as projects, so a path in either resolves. |
 | Release tests | none | `testRelease` is `null`. |
-| Start | `npm run dev:local` | `scripts/local/dev-local.mjs`: the web app on 3200 against the local stack (see "Running locally"). |
+| Start | `npm run dev:local` | `apps/local/scripts/dev-local.ts`: `apps/local` on 3200 against a throwaway, seeded database (see "Running locally"). |
 
 `npm run build` (`next build`) is deliberately not the build check: it needs live environment
 variables (`CLAUDE.md`).
@@ -80,7 +80,7 @@ From the ports schedule, where Coriven is index 2:
 
 | Port | What serves there |
 |---|---|
-| 3200 | `npm run dev:local`: the test slot, against the local stack; where Doctrine Tester points. |
+| 3200 | `npm run dev:local`: the test slot, `apps/local` against a throwaway database; where Doctrine Tester points. |
 | 3201 | `npm run dev`: `next dev --turbopack -p 3201` in `apps/web`; also `npm run dev -w apps/local` (`-H 127.0.0.1`). |
 | 3202 | `npm start` in `apps/web`: `next start -p 3202`, a local production build; also `npm run start -w apps/local` (`-H 127.0.0.1`). |
 | 3203 | Reserved for a Playwright `webServer`; nothing uses it yet. |
@@ -111,21 +111,20 @@ routes will also need `Authorization: Bearer cvn_…`.
 ## Running locally
 
 ```bash
-npx supabase start       # the local stack
-npm run db:local:users   # seeds the made-up test account; safe to run again
-npm run dev:local        # the web app on http://127.0.0.1:3200 against the stack
+npm run dev:local        # apps/local on http://127.0.0.1:3200 against a throwaway database
 ```
 
-Sign in as `alex.tester@example.test` with the local-only password in
-`scripts/local/test-users.mjs`.
-
-`dev:local` reads the stack's URL and keys from `npx supabase status -o env` and refuses to start
-unless the URL's host is `127.0.0.1` or `localhost`. It sets every live or paid credential in
-`BLANKED_VARS` (`scripts/local/local-env.mjs`: the Anthropic, Gemini, Nango and Stripe keys,
-`VAPID_PRIVATE_KEY`, `CRON_SECRET` and the database passwords) to the empty string, so
-`.env.local` cannot fill them in, and sets `NEXT_PUBLIC_APP_URL` to `http://127.0.0.1:3200`. No
-live AI call is possible this way: chat and embeddings fail locally. `db:local:users` makes the
-same local-only check and creates the account through the stack's auth admin API.
+`dev:local` (`apps/local/scripts/dev-local.ts`, run with `tsx`) makes a fresh
+`coriven-dev-local-<timestamp>.db` under the OS temp folder, migrates it, and seeds it with made-up
+data (`apps/local/scripts/seed.ts`): tasks due today, two reminders due within the hour, one
+snoozed reminder, an unlocked and a locked constraint, and a token named `dev-local`. It prints the
+token's value, so the CLI and the tray can point at 3200, and then runs `next dev --turbopack -H
+127.0.0.1 -p 3200` in `apps/local` with `CORIVEN_DB_PATH` and `CORIVEN_BACKUP_DIR` in the temp
+folder and `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` set to the empty string, so no live AI call is
+possible. It refuses to start when either path is in `%APPDATA%\coriven\` or `~/.config/coriven/`,
+or is the owner's database, and it deletes the database, its `-wal` and `-shm` files and the backup
+folder when it stops. `GET /api/tasks/due` with `Authorization: Bearer <the printed token>` lists the
+two due reminders.
 
 ## Starting the web app
 
@@ -133,8 +132,8 @@ same local-only check and creates the account through the stack's auth admin API
 npm run dev     # next dev --turbopack -p 3201 in apps/web
 ```
 
-It uses whatever environment `.env.local` gives it, live keys included; `npm run dev:local` is the
-safe way to run against the local stack.
+It uses whatever environment `.env.local` gives it, live keys included. Its local Supabase stack is
+started with `npx supabase start`.
 
 `npm run build` and `npm start` (in `apps/web`) are the production build; Vercel runs them with
 `npm install` on Node 22 (`vercel.json`). The crons in `vercel.json` run only on Vercel; locally a
