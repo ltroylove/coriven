@@ -2,7 +2,8 @@
 // This app contains NO database client, NO recurrence math, NO "what's due" logic,
 // and NO business rules. It only: shows a tray icon, holds the operator's `cvn_`
 // token for the local service (ADR-017), polls it for due reminders, fires native
-// Windows toasts, and handles snooze/dismiss actions. All durable logic lives in
+// Windows toasts, handles snooze/dismiss actions, and starts and stops the local
+// service and worker processes (service.rs, B-1). All durable logic lives in
 // `apps/local`. The briefing, approval and pattern pollers (briefing.rs,
 // approvals.rs, patterns.rs) stay in the tree but are not started (A-3b).
 // Violations of this constraint are a review-gate failure.
@@ -16,6 +17,7 @@ pub mod offline;
 pub mod patterns;
 pub mod poll;
 pub mod secure_store;
+pub mod service;
 
 use std::sync::{Arc, Mutex};
 
@@ -109,12 +111,16 @@ pub fn run() {
                 std::env::var("CORIVEN_WEB_URL").ok(),
                 auth::load_saved_base_url(&auth::saved_base_url_path(app.handle())),
             );
-            let poll_state = Arc::new(Mutex::new(poll::PollState::new(api_base_url)));
+            let poll_state = Arc::new(Mutex::new(poll::PollState::new(api_base_url.clone())));
 
             // Share poll_state with the tray menu event handler for Snooze All.
             app.manage(SharedPollState(poll_state.clone()));
 
             poll::start_poll_loop(app.handle().clone(), poll_state);
+
+            // B-1: start the service and the worker unless one already answers on the
+            // poll's base URL; the "Service: …" item shows the status. Quit stops them.
+            start_service(app.handle(), api_base_url);
 
             Ok(())
         })
@@ -141,6 +147,43 @@ pub struct SharedPollState(pub Arc<Mutex<poll::PollState>>);
 ///   - `handle_dismiss` locks, inserts the key, persists, then unlocks.
 /// These two operations are serialised by the Mutex, eliminating the race.
 pub struct SharedDedupeCache(pub Arc<Mutex<poll::DedupeCache>>);
+
+/// The processes the tray started (B-1), held for its lifetime so Quit can stop them.
+pub struct SharedServiceState(pub Arc<service::ServiceState>);
+
+/// The tray menu's disabled "Service: …" item, whose text follows the service status.
+struct ServiceMenuItem(MenuItem<tauri::Wry>);
+
+/// Run the service step (`service::start`) in the background: its health check may
+/// take up to two seconds, and the watch runs until a started process exits.
+/// `service.log` goes in the tray's own app-data folder, not Coriven's data folder.
+fn start_service(app: &AppHandle, base_url: String) {
+    let state = Arc::new(service::ServiceState::new());
+    app.manage(SharedServiceState(state.clone()));
+
+    let log_path = app
+        .path()
+        .app_data_dir()
+        .map(|dir| dir.join(service::LOG_FILE))
+        .unwrap_or_else(|_| std::env::temp_dir().join("coriven-tray-service.log"));
+
+    let item = app.try_state::<ServiceMenuItem>().map(|i| i.0.clone());
+    let on_status = move |status: service::ServiceStatus| {
+        if let Some(item) = &item {
+            if let Err(e) = item.set_text(status.label()) {
+                eprintln!("[coriven-tray] service: could not update the menu: {e}");
+            }
+        }
+    };
+
+    tokio::spawn(service::start(
+        state,
+        base_url,
+        service::config_path(),
+        log_path,
+        on_status,
+    ));
+}
 
 /// The local service's base URL: the daily instance, `apps/local`'s `next start` (ADR-017).
 /// `CORIVEN_WEB_URL` overrides it at launch; the webview's `apiBaseUrl` (from
@@ -188,6 +231,16 @@ fn load_icon_from_png(png_bytes: &[u8]) -> Image<'static> {
 /// Build the system tray icon and menu, then attach event handlers.
 pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     // --- Build tray menu ---
+    // B-1: the service status, disabled; `start_service` sets its text as the status changes.
+    let service_item = MenuItem::with_id(
+        app,
+        "service_status",
+        service::ServiceStatus::Starting.label(),
+        false,
+        None::<&str>,
+    )?;
+    app.manage(ServiceMenuItem(service_item.clone()));
+
     let open_item = MenuItem::with_id(app, "open_app", "Open App", true, None::<&str>)?;
     let token_item = MenuItem::with_id(app, "token", "Token\u{2026}", true, None::<&str>)?;
 
@@ -220,6 +273,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(
         app,
         &[
+            &service_item,
             &open_item,
             &token_item,
             &due_reminders_item,
@@ -323,6 +377,10 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                 }
             }
             "quit" => {
+                // B-1: stop the service and worker the tray started, and only those.
+                if let Some(service) = app.try_state::<SharedServiceState>() {
+                    service.0.stop();
+                }
                 app.exit(0);
             }
             other => {
