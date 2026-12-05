@@ -108,7 +108,8 @@ restores.
 
 **Done on 2026-12-05.** On the operator's PC:
 - a reminder made through `create_task` with a local time was stored in UTC, and fired in the tray
-  at that local time;
+  at that local time; so did one made with `coriven remind --at`;
+- better-sqlite3 loaded under `next start` and under `next dev --turbopack` (`dev:local`);
 - the token saved in the tray once PR #78 worked around keyring 4.1.3, which never sets its default
   store;
 - a live `db.backup()` of `coriven.db` passed `integrity_check`, and every table's row count
