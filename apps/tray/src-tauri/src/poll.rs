@@ -26,10 +26,17 @@ use crate::{
 /// The event the webview listens for to show "token refused".
 pub const TOKEN_REFUSED_EVENT: &str = "coriven://auth/token-refused";
 
-/// `apps/local` answered 401: clear the token so polling pauses, and tell the webview.
-pub(crate) fn token_refused(app: &AppHandle) {
-    if let Some(auth) = app.try_state::<AuthState>() {
-        auth.mark_refused();
+/// `apps/local` answered 401 to a request sent with `token`: clear that token so
+/// polling pauses, and tell the webview. A token saved since the request started
+/// is kept (`AuthState::mark_refused`).
+pub(crate) fn token_refused(app: &AppHandle, token: &str) {
+    let cleared = app
+        .try_state::<AuthState>()
+        .map(|auth| auth.mark_refused(token))
+        .unwrap_or(false);
+    if !cleared {
+        eprintln!("[coriven-tray] auth: 401 for a token since replaced — ignored");
+        return;
     }
     eprintln!("[coriven-tray] auth: token refused by the local service — polling paused");
     let _ = app.emit(TOKEN_REFUSED_EVENT, ());
@@ -289,7 +296,7 @@ async fn run_poll_cycle(app: &AppHandle, poll_state: &Arc<Mutex<PollState>>) {
         }
         Err(FetchError::Unauthorized) => {
             // 401: the local service refused the token. Pause polling until a new one is set.
-            token_refused(app);
+            token_refused(app, &token);
             // Fall back to the cached payload so reminders still fire this cycle.
             due_cache.mark_offline(app);
             due_cache.reminders.clone()
@@ -453,7 +460,7 @@ async fn flush_snooze_queue(
             SnoozeResult::Unauthorized => {
                 // The token was refused mid-flush — mark it refused and stop.
                 eprintln!("[coriven-tray] poll: 401 during queue flush — stopping flush");
-                token_refused(app);
+                token_refused(app, token);
                 break;
             }
             SnoozeResult::Failed(ref e) => {

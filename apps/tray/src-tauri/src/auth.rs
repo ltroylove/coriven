@@ -6,7 +6,7 @@
 // Token lifecycle:
 //   no_token       ──set_token()──>    token_set
 //   token_set      ──forget_token()──> no_token
-//   token_set      ──401 from apps/local (mark_refused)──> token_refused
+//   token_set      ──401 for the held token (mark_refused)──> token_refused
 //   token_refused  ──set_token()──>    token_set
 // Polling runs only in `token_set`; `token_refused` pauses it until a new token is set.
 
@@ -71,11 +71,18 @@ impl AuthState {
         inner.status = AuthStatus::NoToken;
     }
 
-    /// `apps/local` refused the token (401): clear it → `TokenRefused`.
-    pub fn mark_refused(&self) {
+    /// `apps/local` refused `refused`, the token a request was sent with (401):
+    /// clear it → `TokenRefused`, but only while it is still the held token. A
+    /// request that started before a new token was saved answers for the old one,
+    /// and must not clear the new one. Returns whether the token was cleared.
+    pub fn mark_refused(&self, refused: &str) -> bool {
         let mut inner = self.lock();
+        if inner.token.as_deref() != Some(refused) {
+            return false;
+        }
         inner.token = None;
         inner.status = AuthStatus::TokenRefused;
+        true
     }
 
     /// The token for a request, only in `TokenSet`. The caller must not log it.
@@ -119,6 +126,7 @@ pub fn auth_status(state: State<'_, AuthState>) -> AuthStatusView {
 /// `token` is held in memory only and is NOT logged.
 #[command]
 pub fn set_token(
+    app: tauri::AppHandle,
     token: String,
     api_base_url: Option<String>,
     state: State<'_, AuthState>,
@@ -128,7 +136,11 @@ pub fn set_token(
     if token.is_empty() {
         return Err("token is empty".to_string());
     }
-    set_poll_base_url(&poll_state.0, api_base_url);
+    if let Some(url) = set_poll_base_url(&poll_state.0, api_base_url) {
+        // Kept beside the token so a restart polls the same service (the token is
+        // restored at startup without the webview, which holds `apiBaseUrl`).
+        save_base_url(&saved_base_url_path(&app), &url);
+    }
     state.set_token(token);
     eprintln!("[coriven-tray] auth: token set");
     Ok(())
@@ -142,16 +154,56 @@ pub fn forget_token(state: State<'_, AuthState>) -> Result<(), String> {
     Ok(())
 }
 
-fn set_poll_base_url(poll_state: &Arc<Mutex<crate::poll::PollState>>, api_base_url: Option<String>) {
-    let Some(url) = api_base_url.map(|u| u.trim().trim_end_matches('/').to_string()) else {
-        return;
-    };
-    if url.is_empty() {
-        return;
-    }
+/// A base URL trimmed of whitespace and trailing slashes; `None` when blank.
+fn normalize_base_url(url: &str) -> Option<String> {
+    let url = url.trim().trim_end_matches('/');
+    (!url.is_empty()).then(|| url.to_string())
+}
+
+/// Set the poll loop's base URL; returns the URL set, or `None` when none was given.
+fn set_poll_base_url(
+    poll_state: &Arc<Mutex<crate::poll::PollState>>,
+    api_base_url: Option<String>,
+) -> Option<String> {
+    let url = normalize_base_url(api_base_url.as_deref()?)?;
     if let Ok(mut ps) = poll_state.lock() {
-        ps.api_base_url = url;
+        ps.api_base_url = url.clone();
     }
+    Some(url)
+}
+
+/// The file in the app-data folder holding the base URL saved with the token.
+/// It holds only the URL: no token.
+pub(crate) fn saved_base_url_path(app: &tauri::AppHandle) -> std::path::PathBuf {
+    use tauri::Manager;
+    app.path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::path::PathBuf::from("."))
+        .join("service-url.txt")
+}
+
+fn save_base_url(path: &std::path::Path, url: &str) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Err(e) = std::fs::write(path, url) {
+        eprintln!("[coriven-tray] auth: could not save the service URL: {e}");
+    }
+}
+
+/// The base URL saved with the token, if any.
+pub(crate) fn load_saved_base_url(path: &std::path::Path) -> Option<String> {
+    normalize_base_url(&std::fs::read_to_string(path).ok()?)
+}
+
+/// The poll loop's base URL at startup: `CORIVEN_WEB_URL` when set, else the URL
+/// saved with the token, else `DEFAULT_API_BASE_URL`.
+pub fn startup_base_url(env_url: Option<String>, saved_url: Option<String>) -> String {
+    env_url
+        .as_deref()
+        .and_then(normalize_base_url)
+        .or(saved_url)
+        .unwrap_or_else(|| crate::DEFAULT_API_BASE_URL.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -185,10 +237,30 @@ mod tests {
     fn refused_clears_token() {
         let s = AuthState::new();
         s.set_token("cvn_abc".to_string());
-        s.mark_refused();
+        assert!(s.mark_refused("cvn_abc"));
         let inner = s.0.lock().unwrap();
         assert_eq!(inner.status, AuthStatus::TokenRefused);
         assert!(inner.token.is_none());
+    }
+
+    #[test]
+    fn a_refusal_of_an_old_token_keeps_the_new_one() {
+        // A request sent with cvn_old answers 401 after cvn_new was saved.
+        let s = AuthState::new();
+        s.set_token("cvn_old".to_string());
+        s.set_token("cvn_new".to_string());
+        assert!(!s.mark_refused("cvn_old"));
+        assert_eq!(s.status(), AuthStatus::TokenSet);
+        assert_eq!(s.poll_token(), Some("cvn_new".to_string()));
+    }
+
+    #[test]
+    fn a_refusal_after_forget_stays_no_token() {
+        let s = AuthState::new();
+        s.set_token("cvn_old".to_string());
+        s.forget_token();
+        assert!(!s.mark_refused("cvn_old"));
+        assert_eq!(s.status(), AuthStatus::NoToken);
     }
 
     #[test]
@@ -208,7 +280,36 @@ mod tests {
         assert_eq!(ps.lock().unwrap().api_base_url, "http://127.0.0.1:3202");
         set_poll_base_url(&ps, Some("  ".to_string()));
         assert_eq!(ps.lock().unwrap().api_base_url, "http://127.0.0.1:3202");
-        set_poll_base_url(&ps, Some("http://127.0.0.1:3201/".to_string()));
+        assert_eq!(
+            set_poll_base_url(&ps, Some("http://127.0.0.1:3201/".to_string())),
+            Some("http://127.0.0.1:3201".to_string())
+        );
         assert_eq!(ps.lock().unwrap().api_base_url, "http://127.0.0.1:3201");
+    }
+
+    #[test]
+    fn the_saved_base_url_survives_a_restart() {
+        let dir = std::env::temp_dir().join(format!("coriven-tray-url-{}", std::process::id()));
+        let path = dir.join("service-url.txt");
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(load_saved_base_url(&path), None);
+
+        save_base_url(&path, "http://127.0.0.1:3201");
+        let saved = load_saved_base_url(&path);
+        assert_eq!(saved.as_deref(), Some("http://127.0.0.1:3201"));
+        // A restart without CORIVEN_WEB_URL polls the saved URL, not the default.
+        assert_eq!(startup_base_url(None, saved.clone()), "http://127.0.0.1:3201");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn startup_base_url_prefers_the_env_then_the_saved_url_then_the_default() {
+        let saved = Some("http://127.0.0.1:3201".to_string());
+        assert_eq!(
+            startup_base_url(Some("http://127.0.0.1:3203/".to_string()), saved.clone()),
+            "http://127.0.0.1:3203"
+        );
+        assert_eq!(startup_base_url(Some(" ".to_string()), saved.clone()), "http://127.0.0.1:3201");
+        assert_eq!(startup_base_url(None, None), crate::DEFAULT_API_BASE_URL);
     }
 }

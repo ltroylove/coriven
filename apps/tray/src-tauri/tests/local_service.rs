@@ -69,7 +69,7 @@ fn ac4_a_refused_token_pauses_polling_until_a_new_one_is_set() {
     let state = AuthState::new();
     state.set_token("cvn_old".to_string());
 
-    state.mark_refused();
+    assert!(state.mark_refused("cvn_old"));
     assert_eq!(state.status(), AuthStatus::TokenRefused);
     assert_eq!(state.poll_token(), None);
     let refused = serde_json::to_string(&state.view()).unwrap();

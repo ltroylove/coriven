@@ -159,7 +159,7 @@ async fn handle_snooze(
         }
         SnoozeResult::Unauthorized => {
             // 401: the token was refused; pause until a new one is set.
-            token_refused(app);
+            token_refused(app, &token);
             // Queue the snooze for retry once a new token is set.
             enqueue_snooze(app, reminder_id, minutes);
         }
@@ -300,7 +300,7 @@ pub async fn snooze_all(
                 succeeded += 1;
             }
             SnoozeResult::Unauthorized => {
-                token_refused(&app);
+                token_refused(&app, &token);
                 enqueue_snooze(&app, &reminder.id, SNOOZE_60M);
                 queued += 1;
             }
@@ -573,7 +573,7 @@ mod tests {
         // What it does to the token state:
         let auth = AuthState::new();
         auth.set_token("cvn_x".to_string());
-        auth.mark_refused();
+        auth.mark_refused("cvn_x");
         assert_eq!(auth.poll_token(), None, "a refused token pauses snoozes and polling");
     }
 

@@ -102,10 +102,13 @@ pub fn run() {
 
             setup_tray(app.handle())?;
 
-            // Wave 6.2.1: start the background poll loop.
-            // The loop reads the API base URL from the environment (same source as
-            // `web_app_url()`) so local dev and production use consistent config.
-            let api_base_url = web_app_url();
+            // Wave 6.2.1: start the background poll loop, on the service the token
+            // was saved for: `CORIVEN_WEB_URL`, else the URL saved with the token,
+            // else the daily instance.
+            let api_base_url = auth::startup_base_url(
+                std::env::var("CORIVEN_WEB_URL").ok(),
+                auth::load_saved_base_url(&auth::saved_base_url_path(app.handle())),
+            );
             let poll_state = Arc::new(Mutex::new(poll::PollState::new(api_base_url)));
 
             // Share poll_state with the tray menu event handler for Snooze All.
@@ -141,7 +144,8 @@ pub struct SharedDedupeCache(pub Arc<Mutex<poll::DedupeCache>>);
 
 /// The local service's base URL: the daily instance, `apps/local`'s `next start` (ADR-017).
 /// `CORIVEN_WEB_URL` overrides it at launch; the webview's `apiBaseUrl` (from
-/// `dist/config.js`) replaces it when a token is set.
+/// `dist/config.js`) replaces it when a token is set, and is saved with the token
+/// for the next launch (`auth::startup_base_url`).
 pub const DEFAULT_API_BASE_URL: &str = "http://127.0.0.1:3202";
 
 /// Returns the configured base URL. Reads CORIVEN_WEB_URL from the environment

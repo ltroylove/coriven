@@ -66,7 +66,7 @@ To point it at the dev server for one launch:
 CORIVEN_WEB_URL=http://127.0.0.1:3201 npm run tray:dev
 ```
 
-Saving a token sets the base URL to `dist/config.js`'s `apiBaseUrl`, or `http://127.0.0.1:3202` without one.
+Saving a token sets the base URL to `dist/config.js`'s `apiBaseUrl`, or `http://127.0.0.1:3202` without one, and saves it beside the token (`service-url.txt` in the tray's app-data folder). At launch the tray polls `CORIVEN_WEB_URL` when it is set, else that saved URL, else `http://127.0.0.1:3202`.
 
 ### Tests
 
