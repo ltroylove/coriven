@@ -313,19 +313,104 @@ fn a_spawned_process_is_resumed_from_suspension_and_its_output_reaches_the_log()
     assert!(!written.contains("the last run's output"), "{written}");
 }
 
+/// An open handle to a process, so its exit can be awaited without a PID being reused.
+#[cfg(windows)]
+struct ProcessHandle(windows_sys::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+impl ProcessHandle {
+    /// Whether the process has exited within `ms` milliseconds.
+    fn exits_within(&self, ms: u32) -> bool {
+        use windows_sys::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject};
+        // SAFETY: the handle is open until this value is dropped.
+        unsafe { WaitForSingleObject(self.0, ms) == WAIT_OBJECT_0 }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ProcessHandle {
+    fn drop(&mut self) {
+        // SAFETY: the handle is owned by this value and closed once.
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
+    }
+}
+
+/// A handle to the `ping.exe` that the process `parent` started: the grandchild of the
+/// tray, which only the Job Object can end. Waits up to 15 seconds for it to appear.
+#[cfg(windows)]
+fn grandchild_ping(parent: u32) -> ProcessHandle {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
+        System::{
+            Diagnostics::ToolHelp::{
+                CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+                TH32CS_SNAPPROCESS,
+            },
+            Threading::{OpenProcess, PROCESS_SYNCHRONIZE},
+        },
+    };
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        let mut found = None;
+        // SAFETY: a process snapshot of the whole system, closed below; `entry` is sized.
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            assert!(snapshot != INVALID_HANDLE_VALUE, "no process snapshot");
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+            while more {
+                let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(0);
+                let exe = String::from_utf16_lossy(&entry.szExeFile[..len]);
+                if entry.th32ParentProcessID == parent && exe.eq_ignore_ascii_case("ping.exe") {
+                    found = Some(entry.th32ProcessID);
+                    break;
+                }
+                more = Process32NextW(snapshot, &mut entry) != 0;
+            }
+            CloseHandle(snapshot);
+        }
+        if let Some(pid) = found {
+            // SAFETY: opening a process by PID for SYNCHRONIZE only; checked for null.
+            let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+            assert!(!handle.is_null(), "the grandchild could not be opened");
+            return ProcessHandle(handle);
+        }
+        assert!(std::time::Instant::now() < deadline, "the grandchild never started");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 #[cfg(windows)]
 #[test]
-fn stop_ends_a_running_started_process() {
+fn stop_ends_a_started_process_and_the_process_it_started() {
     let dir = temp_dir("spawn-stop");
     let log = dir.join(service::LOG_FILE);
     let mut processes =
         service::spawn_processes(&[spec("/c ping -n 30 127.0.0.1", &dir)], &log).unwrap();
+    let grandchild = grandchild_ping(processes.pids()[0]);
 
-    std::thread::sleep(std::time::Duration::from_millis(300));
     assert_eq!(processes.exited(), None, "still running before stop");
+    assert!(!grandchild.exits_within(0), "the grandchild runs before stop");
 
     processes.stop();
-    assert!(processes.exited().is_some(), "ended by stop");
+    assert!(processes.exited().is_some(), "the child ended by stop");
+    assert!(grandchild.exits_within(5_000), "the grandchild ended by stop");
+}
+
+#[cfg(windows)]
+#[test]
+fn dropping_the_started_processes_ends_the_process_they_started() {
+    let dir = temp_dir("spawn-drop");
+    let log = dir.join(service::LOG_FILE);
+    let processes =
+        service::spawn_processes(&[spec("/c ping -n 30 127.0.0.1", &dir)], &log).unwrap();
+    let grandchild = grandchild_ping(processes.pids()[0]);
+    assert!(!grandchild.exits_within(0), "the grandchild runs before the drop");
+
+    drop(processes);
+    assert!(grandchild.exits_within(5_000), "the grandchild ended by the drop");
 }
 
 #[test]
@@ -340,4 +425,89 @@ fn ac5_starting_becomes_running_when_health_answers() {
     );
     assert!(service::keeps_watching(ServiceStatus::Starting));
     assert!(service::keeps_watching(ServiceStatus::Running));
+}
+
+// ---------------------------------------------------------------------------
+// The health check keeps the status current after start-up
+// ---------------------------------------------------------------------------
+
+#[test]
+fn running_becomes_not_answering_when_health_fails_and_running_again_when_it_answers() {
+    let after = service::transition(ServiceStatus::Running, ServiceEvent::HealthFailed);
+    assert_eq!(after, ServiceStatus::NotAnswering);
+    assert_eq!(after.label(), "Service: not answering");
+    assert!(service::keeps_watching(after));
+
+    assert_eq!(
+        service::transition(ServiceStatus::NotAnswering, ServiceEvent::HealthFailed),
+        ServiceStatus::NotAnswering
+    );
+    assert_eq!(
+        service::transition(ServiceStatus::NotAnswering, ServiceEvent::HealthOk),
+        ServiceStatus::Running
+    );
+    assert_eq!(
+        service::transition(ServiceStatus::Running, ServiceEvent::HealthOk),
+        ServiceStatus::Running
+    );
+    // A started process exiting still stops it, from any watched status.
+    assert_eq!(
+        service::transition(ServiceStatus::NotAnswering, ServiceEvent::ProcessExited),
+        ServiceStatus::Stopped
+    );
+}
+
+/// A local listener that answers 200 to the first `GET /api/health`, then closes.
+fn health_listener_answering_once() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}",
+            );
+        }
+        drop(listener);
+    });
+    url
+}
+
+#[test]
+fn a_service_found_running_that_stops_answering_leaves_running() {
+    let dir = temp_dir("watch-already-running");
+    let repo = dir.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let config = write_config(
+        &dir,
+        &serde_json::json!({ "service": { "repo_dir": repo } }).to_string(),
+    );
+    let url = health_listener_answering_once();
+
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = seen.clone();
+    let state = std::sync::Arc::new(service::ServiceState::new());
+    let watched = state.clone();
+
+    block_on(async move {
+        let task = tokio::spawn(service::start(
+            watched,
+            url,
+            Some(config),
+            dir.join(service::LOG_FILE),
+            move |status| record.lock().unwrap().push(status),
+        ));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !seen.lock().unwrap().contains(&ServiceStatus::NotAnswering) {
+            assert!(std::time::Instant::now() < deadline, "{:?}", seen.lock().unwrap());
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        task.abort();
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![ServiceStatus::Running, ServiceStatus::NotAnswering]
+        );
+    });
+    assert_eq!(state.status(), ServiceStatus::NotAnswering);
 }

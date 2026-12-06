@@ -50,7 +50,7 @@ At start the tray:
 - otherwise, without `<repo_dir>/apps/local/.next` it starts nothing and says the app is not built;
 - otherwise it starts `npm run start -w apps/local` (the service, on 3202) and `npm run worker -w apps/local` (the worker) in `repo_dir`, with no console window. On Windows both are in one Job Object with kill-on-close, so they and their `node` children end when the tray quits or crashes.
 
-Their output goes to `service.log` in the tray's own app-data folder (`%APPDATA%\app.coriven.tray\`), replaced at each start. If one of them exits, the tray says so and does not restart it; quit and start the tray again once `service.log` shows what went wrong.
+Their output goes to `service.log` in the tray's own app-data folder (`%APPDATA%\app.coriven.tray\`), replaced at each start. If one of them exits, the tray says so and does not restart it; quit and start the tray again once `service.log` shows what went wrong. Every 3 seconds the tray checks `/api/health` again, whether it started the service or found it running, so the status follows it.
 
 The menu's first item shows the status:
 
@@ -58,6 +58,7 @@ The menu's first item shows the status:
 |------|---------|
 | Service: starting | Started; waiting for `/api/health` to answer |
 | Service: running | `/api/health` answers |
+| Service: not answering | It was running, and `/api/health` no longer answers; it turns running again when it does |
 | Service: not configured | No `service.repo_dir` in `config.json` |
 | Service: not built — run npm run build -w apps/local | `apps/local/.next` is missing |
 | Service: stopped (see log) | A process the tray started has exited, or could not be started |
@@ -110,7 +111,7 @@ Saving a token sets the base URL to `dist/config.js`'s `apiBaseUrl`, or `http://
 cargo test --manifest-path apps/tray/src-tauri/Cargo.toml
 ```
 
-The root `npm test` does not run it. `src-tauri/tests/local_service.rs` checks the requests sent to the local service and the token states; `src-tauri/tests/service.rs` checks the config read, the start commands, the start decision against a local listener, the status texts, and (on Windows) starting and stopping a stand-in process in the Job Object; `scripts/local/tray-local.test.mjs` (run by the root `npm test`) checks the webview, the CSP and the config.
+The root `npm test` does not run it. `src-tauri/tests/local_service.rs` checks the requests sent to the local service and the token states; `src-tauri/tests/service.rs` checks the config read, the start commands, the start decision against a local listener, the status texts, the health watch of a service found running, and (on Windows) starting and stopping a stand-in process in the Job Object, with the process it starts; `scripts/local/tray-local.test.mjs` (run by the root `npm test`) checks the webview, the CSP and the config.
 
 ---
 
@@ -164,7 +165,7 @@ This dismissal is per-machine and per-binary hash; it resets when the binary cha
 | Action | Result |
 |--------|--------|
 | App launches | Tray icon appears; no window opens; no taskbar entry; a stored token is loaded and polling starts; the service and the worker start unless the service already answers (see "Starting the service and the worker") |
-| **Service: …** (disabled) | The service status: running, starting, not configured, not built, or stopped (see log) |
+| **Service: …** (disabled) | The service status: running, starting, not answering, not configured, not built, or stopped (see log) |
 | Every 5 minutes | `GET /api/tasks/due` with `Authorization: Bearer <token>`; a due reminder fires a toast |
 | Left-click tray icon, or **Token…** | The token window: save or forget the token, the token state, the autostart toggle |
 | **Open App** | Default browser opens at the base URL |

@@ -20,7 +20,7 @@ use std::{
 /// How long `GET /api/health` may take before the service counts as not answering.
 pub const HEALTH_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// How often the watch checks the started processes (and, while starting, the health).
+/// How often the watch checks the health and, when the tray started them, the processes.
 pub const WATCH_INTERVAL: Duration = Duration::from_secs(3);
 
 /// The started processes' output, in the tray's own app-data folder, replaced at each start.
@@ -162,6 +162,8 @@ pub async fn decide_start(base_url: &str, repo_dir: &Path) -> StartDecision {
 pub enum ServiceStatus {
     Running,
     Starting,
+    /// It was running, and `/api/health` no longer answers.
+    NotAnswering,
     NotConfigured,
     NotBuilt,
     Stopped,
@@ -173,6 +175,7 @@ impl ServiceStatus {
         match self {
             ServiceStatus::Running => "Service: running",
             ServiceStatus::Starting => "Service: starting",
+            ServiceStatus::NotAnswering => "Service: not answering",
             ServiceStatus::NotConfigured => "Service: not configured",
             ServiceStatus::NotBuilt => "Service: not built \u{2014} run npm run build -w apps/local",
             ServiceStatus::Stopped => "Service: stopped (see log)",
@@ -205,21 +208,25 @@ pub enum ServiceEvent {
     ProcessExited,
 }
 
-/// The status after `event`. A started process exiting stops the service; Stopped stays
-/// Stopped. Nothing here, or anywhere in this module, starts a process again.
+/// The status after `event`. The health check moves Starting and NotAnswering to Running,
+/// and Running to NotAnswering; a started process exiting stops the service, and Stopped
+/// stays Stopped. Nothing here, or anywhere in this module, starts a process again.
 pub fn transition(current: ServiceStatus, event: ServiceEvent) -> ServiceStatus {
+    use ServiceStatus::{NotAnswering, Running, Starting, Stopped};
     match (current, event) {
-        (ServiceStatus::Starting | ServiceStatus::Running, ServiceEvent::ProcessExited) => {
-            ServiceStatus::Stopped
-        }
-        (ServiceStatus::Starting, ServiceEvent::HealthOk) => ServiceStatus::Running,
+        (Starting | Running | NotAnswering, ServiceEvent::ProcessExited) => Stopped,
+        (Starting | NotAnswering, ServiceEvent::HealthOk) => Running,
+        (Running, ServiceEvent::HealthFailed) => NotAnswering,
         (status, _) => status,
     }
 }
 
-/// Whether the watch goes on: only while the started processes are starting or running.
+/// Whether the watch goes on: while the service is starting, running or not answering.
 pub fn keeps_watching(status: ServiceStatus) -> bool {
-    matches!(status, ServiceStatus::Starting | ServiceStatus::Running)
+    matches!(
+        status,
+        ServiceStatus::Starting | ServiceStatus::Running | ServiceStatus::NotAnswering
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -296,6 +303,11 @@ impl ServiceProcesses {
             Ok(None) => None,
             Err(e) => Some(format!("{name} could not be checked ({e})")),
         })
+    }
+
+    /// The process IDs of the started processes, in start order.
+    pub fn pids(&self) -> Vec<u32> {
+        self.children.iter().map(|(_, child)| child.id()).collect()
     }
 
     /// End the started processes, and only those: close the job (Windows), then kill and
@@ -476,7 +488,8 @@ impl ServiceState {
 }
 
 /// The service step, run once at tray start: read `repo_dir`, decide, start the two
-/// processes when the decision is Start, then watch them until one exits. `on_status`
+/// processes when the decision is Start, then watch: the started processes until one
+/// exits, or, when the service was already running, its health. `on_status`
 /// is called with every status (the tray sets its menu item's text with it).
 pub async fn start<F>(
     state: Arc<ServiceState>,
@@ -506,8 +519,11 @@ pub async fn start<F>(
     let decision = decide_start(&base_url, &repo_dir).await;
     eprintln!("[coriven-tray] service: start decision {decision:?}");
     state.set_status(ServiceStatus::from(decision), &on_status);
-    if decision != StartDecision::Start {
-        return;
+    match decision {
+        StartDecision::NotBuilt => return,
+        // Started elsewhere: watch its health only, so the menu leaves "running" if it stops.
+        StartDecision::AlreadyRunning => return watch(&state, &base_url, false, &on_status).await,
+        StartDecision::Start => {}
     }
 
     match spawn_processes(&start_commands(&repo_dir), &log_path) {
@@ -524,33 +540,38 @@ pub async fn start<F>(
         }
     }
 
-    watch(&state, &base_url, &on_status).await;
+    watch(&state, &base_url, true, &on_status).await;
 }
 
-/// Watch the started processes: Starting turns Running when the health check answers,
-/// and either turns Stopped when a process exits. The watch then ends; nothing restarts.
-async fn watch<F: Fn(ServiceStatus)>(state: &ServiceState, base_url: &str, on_status: &F) {
+/// Watch the service every `WATCH_INTERVAL`. When the tray started the processes
+/// (`started`), one of them exiting turns the status Stopped and ends the watch; nothing
+/// restarts. Otherwise each check asks `/api/health`: Starting and NotAnswering turn
+/// Running when it answers, and Running turns NotAnswering when it does not.
+async fn watch<F: Fn(ServiceStatus)>(
+    state: &ServiceState,
+    base_url: &str,
+    started: bool,
+    on_status: &F,
+) {
     loop {
         tokio::time::sleep(WATCH_INTERVAL).await;
-        let exited = {
+        let exited = if started {
             let Ok(mut slot) = state.processes.lock() else { return };
             match slot.as_mut() {
                 None => return, // stopped by Quit
                 Some(processes) => processes.exited(),
             }
+        } else {
+            None
         };
         let current = state.status();
         let event = if let Some(what) = exited {
             eprintln!("[coriven-tray] service: {what}; see the log");
             ServiceEvent::ProcessExited
-        } else if current == ServiceStatus::Starting {
-            if health_ok(base_url).await {
-                ServiceEvent::HealthOk
-            } else {
-                ServiceEvent::HealthFailed
-            }
+        } else if health_ok(base_url).await {
+            ServiceEvent::HealthOk
         } else {
-            continue;
+            ServiceEvent::HealthFailed
         };
         let next = transition(current, event);
         if next != current {
