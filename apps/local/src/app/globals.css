@@ -1,0 +1,50 @@
+/*
+ * apps/local's own CSS: layout only. The grid of the page and the chat's dock, and the drawer's
+ * position. Every colour, font and border comes from the design system's components
+ * (design/components.css); nothing here restates one (design/DESIGN.md, rule 11 for the dock).
+ */
+
+/* The frame: the appbar on top, then the page and the dock filling the rest of the window. */
+.app {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  block-size: 100vh;
+  block-size: 100dvh;
+}
+
+/* The page in the main column and the dock, at its fixed width, on the right. */
+.app__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-block-size: 0;
+}
+.app__body--drawer {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app__page {
+  min-inline-size: 0;
+  overflow-y: auto;
+}
+
+/* The dock never grows past its own width, and its thread scrolls inside it. */
+.app__dock {
+  min-block-size: 0;
+  overflow: hidden;
+}
+.app__dock[hidden] {
+  display: none;
+}
+
+/* Below about 900px: a drawer over the page's right-hand edge, the full height of the window. */
+.app__dock--drawer {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 10;
+}
+
+/* The "Chat" button sits at the far end of the appbar. */
+.app__chat-toggle {
+  margin-inline-start: auto;
+}
