@@ -42,6 +42,19 @@ describe('the About Coriven block', () => {
     expect(block).toMatch(/can't yet/i)
     for (const missing of ['email', 'calendar', 'phone notifications']) expect(block).toContain(missing)
   })
+
+  it('AC4: says what is sent to the AI providers, and does not claim nothing is shared', () => {
+    const block = about.aboutCoriven()
+    expect(block).not.toContain('nothing is shared')
+    expect(block).toContain("Anthropic's API")
+    expect(block).toContain("Google's Gemini API")
+  })
+
+  it('AC4: describes only the UI apps/local has, and says the chat, Activity and Settings are not there yet', () => {
+    const block = about.aboutCoriven()
+    expect(block).not.toContain('the chat is on the right')
+    expect(block).toMatch(/no navigation, chat panel, Activity page or Settings page in the app yet/)
+  })
 })
 
 describe('buildSystemPrompt', () => {
