@@ -5,23 +5,20 @@ export interface ErrorStateProps {
   onRetry?: () => void
 }
 
-/** Something failed: a heading, the message and an optional "Try again". */
+/**
+ * Something failed: the design system's `problem` component (design/contracts/problem.contract.json),
+ * a heading, the message and an optional "Try again" as its `button`.
+ */
 export function ErrorState({ title, error, onRetry }: ErrorStateProps) {
   const message = typeof error === 'string' ? error : error.message
   return (
-    <section role="alert" className="rounded-md border border-border bg-surface-raised px-6 py-8 text-center">
-      <h2 className="text-lg font-semibold text-danger">{title}</h2>
-      {message && <p className="mt-1 text-muted">{message}</p>}
+    <section role="alert" className="problem">
+      <h2 className="problem__title">{title}</h2>
+      {message && <p className="problem__message">{message}</p>}
       {onRetry && (
-        <div className="mt-4">
-          <button
-            type="button"
-            onClick={onRetry}
-            className="inline-flex items-center rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-text focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-          >
-            Try again
-          </button>
-        </div>
+        <button type="button" onClick={onRetry} className="button button--primary">
+          Try again
+        </button>
       )}
     </section>
   )

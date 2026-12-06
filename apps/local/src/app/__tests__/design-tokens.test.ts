@@ -1,9 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { compile } from 'tailwindcss'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { compileTheme } from './compile-theme'
 
 const APP = dirname(dirname(fileURLToPath(import.meta.url)))
 const SRC = dirname(APP)
@@ -87,62 +86,42 @@ describe('the raw-colour guard', () => {
   })
 })
 
+// theme.css's imports, its @theme inline mapping and the absence of its own :root and dark block
+// are checked in theme.test.ts.
 describe('theme.css', () => {
   let theme = ''
   beforeAll(() => {
     theme = readFileSync(THEME, 'utf8')
   })
 
-  it('AC3: compiles with Tailwind v4 into role utilities that read the role variables', async () => {
-    const require = createRequire(import.meta.url)
-    const compiler = await compile(theme, {
-      base: APP,
-      loadStylesheet: async (id: string, base: string) => {
-        const path = id === 'tailwindcss' ? require.resolve('tailwindcss/index.css') : join(base, id)
-        return { path, base: dirname(path), content: readFileSync(path, 'utf8') }
-      },
-    })
-    const css = compiler.build(['bg-surface', 'text-muted', 'border-border', 'bg-accent'])
+  it('AC1: compiles with Tailwind v4 into role utilities that read the design system roles', async () => {
+    const css = await compileTheme(theme, APP, ['bg-surface', 'text-muted', 'border-border', 'bg-accent'])
     const rule = (selector: string) => {
       const match = css.match(new RegExp(`\\.${selector}\\s*\\{([^}]*)\\}`))
       expect(match, `no rule for .${selector}`).not.toBeNull()
       return match![1]
     }
-    expect(rule('bg-surface')).toMatch(/var\(--surface\)/)
-    expect(rule('text-muted')).toMatch(/var\(--text-muted\)/)
-    expect(rule('border-border')).toMatch(/var\(--border\)/)
-    expect(rule('bg-accent')).toMatch(/var\(--accent\)/)
-  })
-
-  const COLOURS = [
-    '--surface', '--surface-raised', '--surface-sunken', '--text', '--text-muted', '--text-inverse',
-    '--border', '--focus-ring', '--accent', '--accent-text', '--success', '--warning', '--danger',
-  ]
-  const SHAPE = ['--radius-sm', '--radius-md', '--font-sans', '--font-mono']
-
-  /** The declarations of the first `:root { … }` block in `css`. */
-  const rootBlock = (css: string) => css.match(/:root\s*\{([^}]*)\}/)?.[1] ?? ''
-  const defines = (block: string, token: string) => new RegExp(`(^|[\\s;])${token}\\s*:`).test(block)
-
-  it('AC4: defines every token in the light-mode :root', () => {
-    const light = rootBlock(theme.replace(/@media[^{]*\{[\s\S]*?\}\s*\}/g, ''))
-    for (const token of [...COLOURS, ...SHAPE]) expect(defines(light, token), token).toBe(true)
-  })
-
-  it('AC4: redefines every colour token under prefers-color-scheme: dark', () => {
-    const dark = theme.match(/@media\s*\(prefers-color-scheme:\s*dark\)\s*\{([\s\S]*?\})\s*\}/)?.[1]
-    expect(dark).toBeDefined()
-    const block = rootBlock(dark!)
-    for (const token of COLOURS) expect(defines(block, token), token).toBe(true)
+    expect(rule('bg-surface')).toMatch(/var\(--role-color-ground\)/)
+    expect(rule('text-muted')).toMatch(/var\(--role-color-ink-quiet\)/)
+    expect(rule('border-border')).toMatch(/var\(--role-color-line\)/)
+    expect(rule('bg-accent')).toMatch(/var\(--role-color-action\)/)
   })
 })
 
 describe('the layout and the page', () => {
-  it('AC5: layout.tsx imports ./theme.css and puts role utilities on <body>', () => {
+  it('AC1: layout.tsx imports ./theme.css and puts the shell component on <body>', () => {
     const layout = readFileSync(join(APP, 'layout.tsx'), 'utf8')
     expect(layout).toMatch(/import\s+['"]\.\/theme\.css['"]/)
     const body = layout.match(/<body\s+className="([^"]*)"/)?.[1]?.split(/\s+/) ?? []
-    expect(body).toEqual(expect.arrayContaining(['bg-surface', 'text-text']))
+    expect(body).toContain('shell')
+  })
+
+  it('AC1: the shell component paints <body> with the ground and ink roles', () => {
+    const components = readFileSync(join(APP, 'design', 'components.css'), 'utf8')
+    const shell = components.match(/(?:^|\n)\.shell\s*\{([^}]*)\}/)?.[1]
+    expect(shell, 'components.css has no .shell rule').toBeDefined()
+    expect(shell).toMatch(/(?:^|[\s;])background\s*:\s*var\(--role-color-ground\)/)
+    expect(shell).toMatch(/(?:^|[\s;])color\s*:\s*var\(--role-color-ink\)/)
   })
 
   it('AC5: page.tsx uses text-muted', () => {
