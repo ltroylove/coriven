@@ -283,9 +283,9 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
         ],
     )?;
 
-    // Load the tray icon from the embedded PNG bytes compiled into the binary.
-    // Placeholder icon — replace with the final Coriven brand asset before release.
-    let icon = load_icon_from_png(include_bytes!("../icons/32x32.png"));
+    // Load the tray icon from the embedded PNG bytes compiled into the binary:
+    // icons/icon.png, the transparent tray mark drawn from icons/source/tray.svg.
+    let icon = load_icon_from_png(include_bytes!("../icons/icon.png"));
 
     // --- Build tray icon ---
     let _tray = TrayIconBuilder::with_id("coriven-tray")

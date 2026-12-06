@@ -132,6 +132,15 @@ describe('the tray icon', () => {
     ]
     expect(alphaAt(png, corners)).toEqual([0, 0, 0, 0])
   })
+
+  it('AC2: setup_tray in src/lib.rs builds the tray from icons/icon.png, an 8-bit RGBA PNG', () => {
+    const lib = readFileSync(join(tauriDir, 'src', 'lib.rs'), 'utf8')
+    const loaded = [...lib.matchAll(/load_icon_from_png\(include_bytes!\("\.\.\/([^"]+)"\)\)/g)].map((m) => m[1])
+    expect(loaded).toEqual(['icons/icon.png'])
+    // load_icon_from_png decodes 8-bit RGB or RGBA only.
+    const { bitDepth, colorType } = ihdr(readIcon('icons/icon.png'))
+    expect([bitDepth, colorType]).toEqual([8, 6])
+  })
 })
 
 describe('the source SVGs', () => {
