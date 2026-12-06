@@ -5,12 +5,16 @@ export interface LoadingStateProps {
   lines?: number
 }
 
-/** Something is on its way: a skeleton of `lines` bars, busy and named "Loading" for assistive tech. */
+/**
+ * Something is on its way: the design system's `skeleton` component
+ * (design/contracts/skeleton.contract.json), `lines` still bars with no shimmer (rule 1), busy and
+ * named "Loading" for assistive tech.
+ */
 export function LoadingState({ lines = 3 }: LoadingStateProps) {
   const labelId = useId()
   return (
-    <div aria-busy="true" aria-labelledby={labelId} role="status" className="space-y-3">
-      <span id={labelId} className="sr-only">
+    <div aria-busy="true" aria-labelledby={labelId} role="status" className="skeleton">
+      <span id={labelId} className="skeleton__label">
         Loading
       </span>
       {Array.from({ length: lines }, (_, i) => (
@@ -18,7 +22,7 @@ export function LoadingState({ lines = 3 }: LoadingStateProps) {
           key={i}
           data-skeleton-line=""
           aria-hidden="true"
-          className={`h-4 animate-pulse rounded-sm bg-surface-sunken ${i === lines - 1 ? 'w-2/3' : 'w-full'}`}
+          className={`skeleton__line ${i === lines - 1 ? 'w-2/3' : 'w-full'}`}
         />
       ))}
     </div>
