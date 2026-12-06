@@ -110,6 +110,27 @@ describe('ChatPanel', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/chat', expect.anything())
   })
 
+  it('disables the composer until the history arrives, so a sent message is not replaced by it', async () => {
+    let answer!: () => void
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          answer = () => resolve({ ok: true, status: 200, json: async () => HISTORY, body: null })
+        }),
+    )
+    render(<ChatPanel />)
+    expect(textarea().disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true)
+    type('Too early')
+    fireEvent.keyDown(textarea(), { key: 'Enter' })
+    await act(async () => {})
+    expect(posts).toHaveLength(0)
+
+    await act(async () => answer())
+    await waitFor(() => expect(textarea().disabled).toBe(false))
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
   it('AC1: shows two turns and one collapsed tool card from the history, whose head shows its input and result', async () => {
     const { container } = await renderLoaded(HISTORY)
     expect(container.querySelectorAll('.message')).toHaveLength(2)

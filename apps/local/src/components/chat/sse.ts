@@ -66,29 +66,32 @@ function resultContent(content: unknown): unknown {
  * results is the model's bookkeeping, not something the person said, so it is not a turn.
  */
 export function historyToTurns(history: HistoryEntry[]): Turn[] {
-  const results = new Map<string, Extract<HistoryBlock, { type: 'tool_result' }>>()
+  const results: Results = new Map()
   for (const entry of history) for (const block of entry.content.filter(isToolResult)) results.set(block.tool_use_id, block)
 
   const turns: Turn[] = []
   for (const entry of history) {
-    const parts: TurnPart[] = []
-    for (const block of entry.content) {
-      if (isText(block)) parts.push({ kind: 'text', text: block.text })
-      else if (isToolUse(block)) {
-        const result = results.get(block.id)
-        const call: ToolCall = {
-          id: block.id,
-          name: block.name,
-          input: block.input,
-          // A stored call with no result never finished: it is not running now.
-          status: result && !result.is_error ? 'done' : 'failed',
-        }
-        if (result) call.result = resultContent(result.content)
-        parts.push({ kind: 'tool', call })
-      }
-    }
+    const parts = entry.content.flatMap(block => toParts(block, results))
     if (parts.length === 0) continue
     turns.push({ id: entry.id, speaker: entry.role === 'user' ? 'person' : 'coriven', parts, time: clockTime(entry.created_at) })
   }
   return turns
+}
+
+type Results = Map<string, Extract<HistoryBlock, { type: 'tool_result' }>>
+
+/** A stored block as the turn's parts: a text, a tool call paired with its result, or none. */
+function toParts(block: HistoryBlock, results: Results): TurnPart[] {
+  if (isText(block)) return [{ kind: 'text', text: block.text }]
+  if (!isToolUse(block)) return []
+  const result = results.get(block.id)
+  const call: ToolCall = {
+    id: block.id,
+    name: block.name,
+    input: block.input,
+    // A stored call with no result never finished: it is not running now.
+    status: result && !result.is_error ? 'done' : 'failed',
+  }
+  if (result) call.result = resultContent(result.content)
+  return [{ kind: 'tool', call }]
 }

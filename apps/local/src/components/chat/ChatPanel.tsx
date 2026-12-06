@@ -5,7 +5,7 @@ import { EmptyState, ErrorState, LoadingState } from '../states'
 import { Composer } from './Composer'
 import { Message } from './Message'
 import { clockNow, historyToTurns, readEvents } from './sse'
-import type { HistoryEntry, ToolCall, Turn } from './types'
+import type { ChatEvent, HistoryEntry, ToolCall, Turn } from './types'
 
 const ENDPOINT = '/api/chat'
 
@@ -33,6 +33,20 @@ function appendText(turn: Turn, delta: string): Turn {
 
 function updateCall(turn: Turn, id: string, change: (call: ToolCall) => ToolCall): Turn {
   return { ...turn, parts: turn.parts.map(p => (p.kind === 'tool' && p.call.id === id ? { kind: 'tool', call: change(p.call) } : p)) }
+}
+
+/** Coriven's turn with one streamed text or tool event applied to it. */
+function applyEvent(turn: Turn, event: Exclude<ChatEvent, { type: 'done' } | { type: 'error' }>): Turn {
+  switch (event.type) {
+    case 'text_delta':
+      return appendText(turn, event.delta)
+    case 'tool_use': {
+      const call: ToolCall = { id: event.id, name: event.name, input: event.input, status: 'working' }
+      return { ...turn, parts: [...turn.parts, { kind: 'tool', call }] }
+    }
+    case 'tool_result':
+      return updateCall(turn, event.tool_use_id, c => ({ ...c, result: event.content, status: event.is_error ? 'failed' : 'done' }))
+  }
 }
 
 type Load = { state: 'loading' } | { state: 'loaded' } | { state: 'failed'; message: string }
@@ -100,15 +114,7 @@ export function ChatPanel() {
       for await (const event of readEvents(response.body)) {
         if (event.type === 'done') break
         if (event.type === 'error') throw new Error(event.message)
-        if (event.type === 'text_delta') reply(t => appendText(t, event.delta))
-        else if (event.type === 'tool_use') {
-          const call: ToolCall = { id: event.id, name: event.name, input: event.input, status: 'working' }
-          reply(t => ({ ...t, parts: [...t.parts, { kind: 'tool', call }] }))
-        } else if (event.type === 'tool_result') {
-          reply(t =>
-            updateCall(t, event.tool_use_id, c => ({ ...c, result: event.content, status: event.is_error ? 'failed' : 'done' })),
-          )
-        }
+        reply(t => applyEvent(t, event))
       }
     } catch (e) {
       // Stop is the person's own choice, not a failure: the partial reply stays as it is.
@@ -143,7 +149,12 @@ export function ChatPanel() {
           <ErrorState title="Coriven couldn't reply" error={failure.message} onRetry={() => void send(failure.text, true)} />
         )}
       </div>
-      <Composer streaming={streaming} onSend={text => void send(text)} onStop={stop} />
+      <Composer
+        streaming={streaming}
+        waiting={load.state !== 'loaded'}
+        onSend={text => void send(text)}
+        onStop={stop}
+      />
     </>
   )
 }

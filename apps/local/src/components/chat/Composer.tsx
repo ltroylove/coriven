@@ -5,8 +5,19 @@ import { useId, useState, type FormEvent, type KeyboardEvent } from 'react'
 export interface ComposerProps {
   /** A reply is streaming: the input is disabled and Send becomes Stop. */
   streaming: boolean
+  /**
+   * The stored conversation has not loaded: the input and Send are disabled, so a message sent now
+   * is not replaced when the history arrives.
+   */
+  waiting?: boolean
   onSend: (text: string) => void
   onStop: () => void
+}
+
+function hint(streaming: boolean, waiting: boolean): string {
+  if (streaming) return 'Waiting for the reply'
+  if (waiting) return 'Waiting for the conversation to load'
+  return 'Enter to send, Shift+Enter for a new line'
 }
 
 /**
@@ -15,12 +26,12 @@ export interface ComposerProps {
  * whitespace-only message is not sent. While a reply streams the input is disabled, its hint says
  * why (rule 13), and Send, the chat's one solid action (rule 8), becomes Stop.
  */
-export function Composer({ streaming, onSend, onStop }: ComposerProps) {
+export function Composer({ streaming, waiting = false, onSend, onStop }: ComposerProps) {
   const [text, setText] = useState('')
   const hintId = useId()
 
   const send = () => {
-    if (streaming || text.trim().length === 0) return
+    if (streaming || waiting || text.trim().length === 0) return
     onSend(text)
     setText('')
   }
@@ -46,7 +57,7 @@ export function Composer({ streaming, onSend, onStop }: ComposerProps) {
           placeholder="Write to Coriven"
           rows={2}
           value={text}
-          disabled={streaming}
+          disabled={streaming || waiting}
           onChange={e => setText(e.target.value)}
           onKeyDown={onKeyDown}
         />
@@ -55,13 +66,13 @@ export function Composer({ streaming, onSend, onStop }: ComposerProps) {
             Stop
           </button>
         ) : (
-          <button type="submit" className="button button--primary">
+          <button type="submit" className="button button--primary" disabled={waiting}>
             Send
           </button>
         )}
       </div>
       <p id={hintId} className="composer__hint">
-        {streaming ? 'Waiting for the reply' : 'Enter to send, Shift+Enter for a new line'}
+        {hint(streaming, waiting)}
       </p>
     </form>
   )
