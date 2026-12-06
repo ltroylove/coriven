@@ -66,6 +66,45 @@ describe('ErrorState', () => {
   })
 })
 
+// Each state wears its component from the coriven design system (src/app/design/contracts/).
+describe('the states wear the design system', () => {
+  it('AC3: EmptyState renders the empty component, its title and its help', () => {
+    const { container } = render(<EmptyState title="No notes yet" help="Notes you add appear here." />)
+    const empty = container.querySelector('.empty')
+    expect(empty).not.toBeNull()
+    expect(empty!.querySelector('.empty__title')?.textContent).toBe('No notes yet')
+    expect(empty!.querySelector('.empty__help')?.textContent).toBe('Notes you add appear here.')
+  })
+
+  it('AC3: EmptyState renders its action as a button component, as a link or a button', () => {
+    render(<EmptyState title="No notes yet" action={{ label: 'Add a note', href: '/notes/new' }} />)
+    expect(screen.getByRole('link', { name: 'Add a note' }).classList.contains('button')).toBe(true)
+    cleanup()
+    render(<EmptyState title="No notes yet" action={{ label: 'Add a note', onClick: () => {} }} />)
+    expect(screen.getByRole('button', { name: 'Add a note' }).classList.contains('button')).toBe(true)
+  })
+
+  it('AC3: LoadingState renders the skeleton component: its lines and its hidden label, and no animation', () => {
+    const { container } = render(<LoadingState lines={3} />)
+    const skeleton = container.querySelector('.skeleton')
+    expect(skeleton).not.toBeNull()
+    expect(skeleton!.getAttribute('aria-busy')).toBe('true')
+    expect(skeleton!.querySelectorAll('.skeleton__line[data-skeleton-line]')).toHaveLength(3)
+    expect(skeleton!.querySelector('.skeleton__label')?.textContent).toBe('Loading')
+    expect(container.innerHTML).not.toMatch(/animate-/)
+  })
+
+  it('AC3: ErrorState renders the problem component, with the button component on "Try again"', () => {
+    const { container } = render(<ErrorState title="Something went wrong" error="Plain message." onRetry={() => {}} />)
+    const problem = container.querySelector('.problem')
+    expect(problem).not.toBeNull()
+    expect(problem!.getAttribute('role')).toBe('alert')
+    expect(problem!.querySelector('.problem__title')?.textContent).toBe('Something went wrong')
+    expect(problem!.querySelector('.problem__message')?.textContent).toBe('Plain message.')
+    expect(screen.getByRole('button', { name: 'Try again' }).classList.contains('button')).toBe(true)
+  })
+})
+
 // The full raw-colour guard is src/app/__tests__/design-tokens.test.ts, which scans every .tsx under
 // apps/local/src and must keep passing unchanged. This names AC4 for the files this change adds.
 describe('the states and route files', () => {

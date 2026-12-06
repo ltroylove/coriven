@@ -3,11 +3,11 @@ import './theme.css'
 
 export const metadata = { title: 'Coriven' }
 
-/** The root layout: the role tokens of `theme.css`, light or dark as the system prefers. */
+/** The root layout: the coriven design system through `theme.css`, light or dark as the system prefers. */
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body className="bg-surface text-text font-sans antialiased">{children}</body>
+      <body className="shell antialiased">{children}</body>
     </html>
   )
 }
