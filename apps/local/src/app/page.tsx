@@ -1,58 +1,32 @@
-import { EmptyState } from '../components/states'
+import { GoalsSection } from '../components/board/GoalsSection'
+import { TodaySection } from '../components/board/TodaySection'
+import { UpcomingSection } from '../components/board/UpcomingSection'
+import { loadBoard } from '../server/board'
+import { formatInTimezone } from '../server/context'
 import { getDb } from '../server/db'
-import { formatInTimezone, loadToday } from '../server/context'
 
 // Read on every request, never prerendered: a build must not open a database.
 export const dynamic = 'force-dynamic'
 
-const TIME: Omit<Intl.DateTimeFormatOptions, 'timeZone'> = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }
+const DAY: Omit<Intl.DateTimeFormatOptions, 'timeZone'> = { weekday: 'long', month: 'long', day: 'numeric' }
 
 /**
- * `/`: today's open tasks and the reminders due today, each with its time and its source; one empty
- * state when there are neither.
+ * `/`: the overview board (U-2). Today, Coming up and Goals, from live queries, with Done and
+ * Snooze on each row.
  */
 export default async function Page() {
-  const today = loadToday(await getDb(), new Date())
-  const at = (iso: string) => formatInTimezone(iso, today.timezone, TIME)
-
-  if (today.tasks.length === 0 && today.reminders.length === 0) {
-    return (
-      <main className="mx-auto max-w-2xl p-6">
-        <h1 className="mb-6 text-2xl font-semibold text-ink">Today</h1>
-        <EmptyState title="Nothing due today" help="No open tasks or reminders are due today." />
-      </main>
-    )
-  }
+  const now = new Date()
+  const board = loadBoard(await getDb(), now)
 
   return (
     <main className="mx-auto max-w-2xl p-6">
-      <h1 className="mb-6 text-2xl font-semibold text-ink">Today</h1>
-
-      <h2 className="mb-2 mt-6 text-lg font-semibold text-ink">Tasks</h2>
-      {today.tasks.length === 0 ? (
-        <p className="text-muted">No open tasks due today.</p>
-      ) : (
-        <ul className="divide-y divide-border rounded-md border border-border bg-panel">
-          {today.tasks.map(t => (
-            <li key={t.id} className="px-4 py-2">
-              {t.title} <span className="text-muted">— due <time dateTime={t.due_at}>{at(t.due_at)}</time> — source: {t.source ?? 'unknown'}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <h2 className="mb-2 mt-6 text-lg font-semibold text-ink">Reminders</h2>
-      {today.reminders.length === 0 ? (
-        <p className="text-muted">No reminders due today.</p>
-      ) : (
-        <ul className="divide-y divide-border rounded-md border border-border bg-panel">
-          {today.reminders.map(r => (
-            <li key={r.id} className="px-4 py-2">
-              {r.title} <span className="text-muted">— at <time dateTime={r.remind_at}>{at(r.remind_at)}</time> — source: {r.source ?? 'unknown'}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <header className="pagehead">
+        <h1 className="pagehead__title">Overview</h1>
+        <span className="pagehead__aside">{formatInTimezone(now.toISOString(), board.timezone, DAY)}</span>
+      </header>
+      <TodaySection today={board.today} />
+      <UpcomingSection upcoming={board.upcoming} />
+      <GoalsSection goals={board.goals} />
     </main>
   )
 }

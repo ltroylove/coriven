@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IN_MEMORY, withServerDbEnv } from '../../server/__tests__/db-env'
 
@@ -40,18 +40,19 @@ describe('loading.tsx', () => {
 })
 
 describe('the home page', () => {
-  it('AC8: against an empty database shows "Nothing due today"', async () => {
+  it('AC8, U-2 AC7: against an empty database shows "Nothing due today"', async () => {
     const { default: Page } = await import('../page')
     render(await Page())
     expect(screen.getByRole('heading', { name: 'Nothing due today' })).toBeTruthy()
   })
 
-  it('AC8: with one task due today shows its title and not "Nothing due today"', async () => {
+  it('AC8, U-2 AC7: with one task due today shows its title in Today and not "Nothing due today"', async () => {
     const db = await (await import('../../server/db')).getDb()
     db.prepare("INSERT INTO tasks (id, title, due_at) VALUES ('t1', 'Water the made-up plants', ?)").run(new Date().toISOString())
     const { default: Page } = await import('../page')
     render(await Page())
-    expect(screen.getByText('Water the made-up plants')).toBeTruthy()
+    const today = screen.getByRole('region', { name: 'Today' })
+    expect(within(today).getByText('Water the made-up plants')).toBeTruthy()
     expect(screen.queryByText('Nothing due today')).toBeNull()
   })
 })

@@ -124,9 +124,12 @@ describe('the layout and the page', () => {
     expect(shell).toMatch(/(?:^|[\s;])color\s*:\s*var\(--role-color-ink\)/)
   })
 
-  it('AC5: page.tsx uses text-muted', () => {
+  // U-2 AC5: the board is built from the design system's components, so the page head is the
+  // system's `pagehead`, not a role utility on a plain heading.
+  it("AC5, U-2 AC5: page.tsx uses the design system's pagehead", () => {
     const page = readFileSync(join(APP, 'page.tsx'), 'utf8')
-    expect(page).toMatch(/className="[^"]*\btext-muted\b[^"]*"/)
+    expect(page).toMatch(/className="pagehead"/)
+    expect(page).toMatch(/className="pagehead__title"/)
   })
 })
 
