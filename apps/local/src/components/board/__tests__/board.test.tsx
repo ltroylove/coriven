@@ -136,4 +136,18 @@ describe('ItemRow', () => {
     expect(actions.snoozeReminder).toHaveBeenCalledWith('r1', '1h')
     expect(screen.getAllByRole('button')).toHaveLength(3)
   })
+
+  it('AC6: an action that rejects shows its message inline as failed, and the row stays as it was', async () => {
+    actions.markTaskDone.mockRejectedValue(new Error('fetch failed'))
+    const { container } = render(<ul><ItemRow item={overdueTask} /></ul>)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(within(alert).getByText('fetch failed')).toBeTruthy()
+    expect(alert.querySelector('.state.state--failed')?.textContent).toBe("Didn't work")
+    expect(screen.getByText('Return the made-up library book')).toBeTruthy()
+    expect(container.querySelector('.row__time time')?.textContent).toBe('9:00 AM')
+    expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy()
+  })
 })
