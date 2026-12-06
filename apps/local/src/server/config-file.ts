@@ -1,13 +1,15 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 /**
- * The service's one reader of the owner's `config.json`: the AI keys and model names.
+ * The service's one reader and writer of the owner's `config.json`: the AI keys and model names.
  *
  * The file is the one the `coriven` CLI uses (decision 001). Its path rules are copied from
  * `packages/cli/src/config.ts`, not imported. It is read fresh on every call, so an edit takes
- * effect while the service runs. This module only reads; it never logs a key and never puts the
- * file's contents in an error.
+ * effect while the service runs. It writes only the AI keys, through `setKeys`, and keeps every
+ * other key in the file as it is. It never logs a key and never puts a key or the file's contents in
+ * an error.
  */
 
 export type Env = Record<string, string | undefined>
@@ -68,6 +70,46 @@ export function anthropicKey(): string | undefined {
 
 export function geminiKey(): string | undefined {
   return key('GEMINI_API_KEY', 'gemini_api_key')
+}
+
+/** The AI keys `setKeys` writes. */
+export interface AiKeys {
+  anthropic_api_key?: string
+  gemini_api_key?: string
+}
+
+const AI_KEY_NAMES = ['anthropic_api_key', 'gemini_api_key'] as const
+
+/**
+ * Sets the given AI keys in the file, trimmed, and keeps every other key as it is (the CLI's
+ * `token` and `url`, `models`, anything else). A missing file, and its folder, are created.
+ *
+ * An empty or whitespace-only key is refused with a `ConfigFileError` naming the key, never its
+ * value, and nothing is written; removing a key is not offered. The write is atomic: a temporary
+ * file in the same folder, renamed over the file.
+ */
+export function setKeys(keys: AiKeys): void {
+  const changes: Record<string, string> = {}
+  for (const name of AI_KEY_NAMES) {
+    const value = keys[name]
+    if (value === undefined) continue
+    const trimmed = typeof value === 'string' ? value.trim() : ''
+    if (trimmed === '') throw new ConfigFileError(`${name} is empty; a key cannot be blank`)
+    changes[name] = trimmed
+  }
+  if (Object.keys(changes).length === 0) return
+
+  const file = configPath(process.env)
+  const next = { ...readConfig(), ...changes }
+  const dir = path.dirname(file)
+  mkdirSync(dir, { recursive: true })
+  const temp = path.join(dir, `.${path.basename(file)}.${randomBytes(6).toString('hex')}.tmp`)
+  try {
+    writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+    renameSync(temp, file)
+  } finally {
+    rmSync(temp, { force: true })
+  }
 }
 
 export interface ModelOverrides {

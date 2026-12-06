@@ -1,7 +1,9 @@
+import { FirstRunNotice } from '../components/FirstRunNotice'
 import { GoalsSection } from '../components/board/GoalsSection'
 import { TodaySection } from '../components/board/TodaySection'
 import { UpcomingSection } from '../components/board/UpcomingSection'
 import { loadBoard } from '../server/board'
+import { anthropicKey, ConfigFileError, geminiKey } from '../server/config-file'
 import { formatInTimezone } from '../server/context'
 import { getDb } from '../server/db'
 
@@ -10,9 +12,19 @@ export const dynamic = 'force-dynamic'
 
 const DAY: Omit<Intl.DateTimeFormatOptions, 'timeZone'> = { weekday: 'long', month: 'long', day: 'numeric' }
 
+/** Either AI key is missing. A config file that can't be read counts as missing, so the board still shows. */
+function keysMissing(): boolean {
+  try {
+    return !anthropicKey() || !geminiKey()
+  } catch (err) {
+    if (err instanceof ConfigFileError) return true
+    throw err
+  }
+}
+
 /**
  * `/`: the overview board (U-2). Today, Coming up and Goals, from live queries, with Done and
- * Snooze on each row.
+ * Snooze on each row. While an AI key is missing, the first-run notice is at the top (B-2).
  */
 export default async function Page() {
   const now = new Date()
@@ -20,6 +32,7 @@ export default async function Page() {
 
   return (
     <main className="mx-auto max-w-2xl p-6">
+      {keysMissing() && <FirstRunNotice />}
       <header className="pagehead">
         <h1 className="pagehead__title">Overview</h1>
         <span className="pagehead__aside">{formatInTimezone(now.toISOString(), board.timezone, DAY)}</span>

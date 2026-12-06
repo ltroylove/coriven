@@ -2,8 +2,11 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IN_MEMORY, withServerDbEnv } from '../../server/__tests__/db-env'
+import { withConfigFileEnv } from '../../server/__tests__/config-env'
 
 withServerDbEnv(() => IN_MEMORY)
+// The home page reads the AI keys for its first-run notice (B-2 AC8): a temp config, never the owner's.
+withConfigFileEnv('coriven-routes-')
 
 afterEach(cleanup)
 
