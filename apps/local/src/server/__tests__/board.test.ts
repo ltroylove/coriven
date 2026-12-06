@@ -1,22 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { IN_MEMORY, withServerDbEnv } from './db-env'
-
-withServerDbEnv(() => IN_MEMORY)
+import { describe, expect, it } from 'vitest'
+import { IN_MEMORY, LOCAL_WITH_OFFSET, withServerDbEnv, withTimezone } from './db-env'
 
 // Noon on Sunday 6 December 2026 in Chicago (UTC-6). Every row below is made up.
 const TZ = 'America/Chicago'
 const NOW = new Date('2026-12-06T18:00:00.000Z')
-const LOCAL_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/
 
-let tz: string | undefined
-beforeEach(() => {
-  tz = process.env.TZ
-  process.env.TZ = TZ
-})
-afterEach(() => {
-  if (tz === undefined) delete process.env.TZ
-  else process.env.TZ = tz
-})
+withServerDbEnv(() => IN_MEMORY)
+withTimezone(TZ)
 
 async function setup() {
   const db = await (await import('../db')).getDb()

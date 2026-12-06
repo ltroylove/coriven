@@ -1,21 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { IN_MEMORY, withServerDbEnv } from './db-env'
-
-withServerDbEnv(() => IN_MEMORY)
+import { describe, expect, it } from 'vitest'
+import { IN_MEMORY, LOCAL_WITH_OFFSET, withServerDbEnv, withTimezone } from './db-env'
 
 // Every row below is made up. A fixed zone, so local times are known: Chicago is UTC-6 in December.
 const TZ = 'America/Chicago'
-const LOCAL_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/
 
-let tz: string | undefined
-beforeEach(() => {
-  tz = process.env.TZ
-  process.env.TZ = TZ
-})
-afterEach(() => {
-  if (tz === undefined) delete process.env.TZ
-  else process.env.TZ = tz
-})
+withServerDbEnv(() => IN_MEMORY)
+withTimezone(TZ)
 
 async function setup() {
   const db = await (await import('../db')).getDb()
@@ -45,7 +35,8 @@ describe('listActivity', () => {
       outcome: 'blocked',
       source: 'claude-code',
       at: '2026-12-06T12:30:00-06:00',
-      time: 'Dec 6, 12:30 PM',
+      // en-US puts a narrow no-break space before PM on ICU 72+ (Node 20 and later).
+      time: expect.stringMatching(/^Dec 6, 12:30\sPM$/),
       summary: 'Book the made-up dentist',
     })
     expect(items[1]).toMatchObject({ outcome: 'failed', source: 'tray', at: '2026-12-06T03:00:00-06:00' })
