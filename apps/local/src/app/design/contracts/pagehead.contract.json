@@ -1,0 +1,27 @@
+{
+  "component": "pagehead",
+  "purpose": "A page's title, with today's date or a count beside it.",
+  "anatomy": [
+    "container",
+    "title",
+    "aside"
+  ],
+  "variants": {},
+  "states": [
+    "rest"
+  ],
+  "tokensUsed": {
+    "container.gap": "role.space.gap",
+    "container.padding-block-start": "role.space.page",
+    "container.padding-block-end": "role.space.panel",
+    "title.color": "role.color.ink",
+    "title.font-family": "role.font.display",
+    "title.font-size": "role.text.display",
+    "title.font-weight": "role.weight.display",
+    "aside.color": "role.color.ink-quiet",
+    "aside.font-size": "role.text.small"
+  },
+  "rules": [
+    "Once per page; the only text.display on it (rule 10)."
+  ]
+}

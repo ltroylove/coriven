@@ -1,0 +1,49 @@
+{
+  "component": "button",
+  "purpose": "The one solid action of a region (Send, Save), or a quiet one on a row (Done, Snooze).",
+  "anatomy": [
+    "container"
+  ],
+  "variants": {
+    "intent": [
+      "primary",
+      "quiet"
+    ]
+  },
+  "states": [
+    "rest",
+    "hover",
+    "focus-visible",
+    "disabled"
+  ],
+  "tokensUsed": {
+    "container.gap": "role.space.tight",
+    "container.padding-block": "role.space.tight",
+    "container.padding-inline": "role.space.inline",
+    "container.border-width": "role.width.line",
+    "container.border-radius": "role.radius.control",
+    "container.font-family": "role.font.prose",
+    "container.font-size": "role.text.small",
+    "container.font-weight": "role.weight.label",
+    "container.transition-duration": "role.motion.fast",
+    "container.padding-block.primary": "role.space.snug",
+    "container.background-color.primary": "role.color.action",
+    "container.color.primary": "role.color.on-action",
+    "container.font-size.primary": "role.text.body",
+    "container.font-weight.primary": "role.weight.strong",
+    "container.background-color.hover": "role.color.action-strong",
+    "container.background-color.quiet": "role.color.surface",
+    "container.border-color.quiet": "role.color.line-strong",
+    "container.color.quiet": "role.color.ink",
+    "container.background-color-2.hover": "role.color.sunken",
+    "container.outline-width.focus-visible": "role.width.focus",
+    "container.outline-color.focus-visible": "role.color.focus",
+    "container.background-color.disabled": "role.color.sunken",
+    "container.border-color.disabled": "role.color.line",
+    "container.color.disabled": "role.color.ink-faint"
+  },
+  "rules": [
+    "One primary per view region (rule 8).",
+    "A disabled button says why beside it (rule 13)."
+  ]
+}

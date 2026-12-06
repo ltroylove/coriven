@@ -1,0 +1,22 @@
+{
+  "component": "appbar",
+  "purpose": "The header: the wordmark and the nav, on a surface above the page.",
+  "anatomy": [
+    "container"
+  ],
+  "variants": {},
+  "states": [
+    "rest"
+  ],
+  "tokensUsed": {
+    "container.gap": "role.space.section",
+    "container.padding-block": "role.space.snug",
+    "container.padding-inline": "role.space.panel",
+    "container.background-color": "role.color.surface",
+    "container.border-bottom-width": "role.width.line",
+    "container.border-bottom-color": "role.color.line"
+  },
+  "rules": [
+    "The header carries no state and no action colour: it is the frame, not the work."
+  ]
+}

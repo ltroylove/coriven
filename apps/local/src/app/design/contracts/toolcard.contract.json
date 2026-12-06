@@ -1,0 +1,58 @@
+{
+  "component": "toolcard",
+  "purpose": "A tool call in the chat: its name and state on one line, its input and result when opened.",
+  "anatomy": [
+    "container",
+    "head",
+    "name",
+    "chevron",
+    "body"
+  ],
+  "variants": {
+    "state": [
+      "working",
+      "failed"
+    ]
+  },
+  "states": [
+    "rest",
+    "hover",
+    "focus-visible"
+  ],
+  "tokensUsed": {
+    "container.background-color": "role.color.surface",
+    "container.border-width": "role.width.line",
+    "container.border-color": "role.color.line",
+    "container.border-radius": "role.radius.panel",
+    "container.font-size": "role.text.small",
+    "container.border-left-width.working": "role.width.edge",
+    "container.border-left-color.working": "role.color.working",
+    "container.border-left-width.failed": "role.width.edge",
+    "container.border-left-color.failed": "role.color.failed",
+    "head.gap": "role.space.tight",
+    "head.padding-block": "role.space.tight",
+    "head.padding-inline": "role.space.inline",
+    "head.border-radius": "role.radius.panel",
+    "head.color": "role.color.ink",
+    "head.font-family": "role.font.prose",
+    "head.font-size": "role.text.small",
+    "head.background-color.hover": "role.color.sunken",
+    "head.outline-width.focus-visible": "role.width.focus",
+    "head.outline-color.focus-visible": "role.color.focus",
+    "name.font-family": "role.font.mono",
+    "chevron.color": "role.color.ink-quiet",
+    "chevron.transition-duration": "role.motion.fast",
+    "body.padding-block": "role.space.snug",
+    "body.padding-inline": "role.space.inline",
+    "body.background-color": "role.color.sunken",
+    "body.border-top-width": "role.width.line",
+    "body.border-top-color": "role.color.line",
+    "body.color": "role.color.ink",
+    "body.font-family": "role.font.mono",
+    "body.font-size": "role.text.label"
+  },
+  "rules": [
+    "Collapsed by default; the whole head is the toggle.",
+    "Input and result are raw data, in font.mono (rule 6)."
+  ]
+}

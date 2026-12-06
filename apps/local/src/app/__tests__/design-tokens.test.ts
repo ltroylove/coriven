@@ -10,6 +10,9 @@ const SRC = dirname(APP)
 const LOCAL = dirname(SRC)
 const ROOT = dirname(dirname(LOCAL))
 const THEME = join(APP, 'theme.css')
+// The delivered design system's build: it holds the system's primitives, so it is the one other
+// file allowed raw colours. It is delivered from Studio and never edited here (PROVENANCE.json).
+const DELIVERED_TOKENS = join(APP, 'design', 'coriven.css')
 
 const PALETTE = [
   'slate', 'gray', 'zinc', 'neutral', 'stone', 'red', 'orange', 'amber', 'yellow', 'lime', 'green',
@@ -57,8 +60,8 @@ function styledFiles(dir: string): string[] {
 }
 
 describe('the raw-colour guard', () => {
-  it('AC1: finds no raw colour in apps/local/src outside src/app/theme.css', () => {
-    const files = styledFiles(SRC).filter(f => f !== THEME)
+  it('AC1: finds no raw colour in apps/local/src outside src/app/theme.css and the delivered design/coriven.css', () => {
+    const files = styledFiles(SRC).filter(f => f !== THEME && f !== DELIVERED_TOKENS)
     expect(files.length).toBeGreaterThan(0)
     const found = files.flatMap(f =>
       findRawColours(readFileSync(f, 'utf8')).map(h => `${relative(SRC, f).split(sep).join('/')}:${h.line} ${h.kind}: ${h.text}`),

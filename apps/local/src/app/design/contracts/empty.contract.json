@@ -1,0 +1,26 @@
+{
+  "component": "empty",
+  "purpose": "Nothing here yet, said in Coriven's voice, with an optional action.",
+  "anatomy": [
+    "container",
+    "title",
+    "help"
+  ],
+  "variants": {},
+  "states": [
+    "rest"
+  ],
+  "tokensUsed": {
+    "container.gap": "role.space.snug",
+    "container.padding-block": "role.space.panel",
+    "container.padding-inline": "role.space.panel",
+    "title.color": "role.color.ink",
+    "title.font-family": "role.font.voice",
+    "title.font-size": "role.text.voice",
+    "help.color": "role.color.ink-quiet",
+    "help.font-size": "role.text.small"
+  },
+  "rules": [
+    "The title is Coriven's own line, in font.voice (rule 6)."
+  ]
+}

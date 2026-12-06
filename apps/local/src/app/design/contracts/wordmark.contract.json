@@ -1,0 +1,25 @@
+{
+  "component": "wordmark",
+  "purpose": "The mark and the name \"Coriven\".",
+  "anatomy": [
+    "container",
+    "ring",
+    "dot"
+  ],
+  "variants": {},
+  "states": [
+    "rest"
+  ],
+  "tokensUsed": {
+    "container.gap": "role.space.tight",
+    "container.color": "role.color.ink",
+    "container.font-family": "role.font.display",
+    "container.font-size": "role.text.title",
+    "container.font-weight": "role.weight.display",
+    "ring.fill": "role.color.mark-ring",
+    "dot.fill": "role.color.mark-dot"
+  },
+  "rules": [
+    "The ring is mark-ring and the dot mark-dot; never recoloured, outlined or rotated (DESIGN.md, the mark)."
+  ]
+}

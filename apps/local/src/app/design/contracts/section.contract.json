@@ -1,0 +1,28 @@
+{
+  "component": "section",
+  "purpose": "A titled group of rows on a page: Today, Coming up, Goals.",
+  "anatomy": [
+    "container",
+    "title",
+    "list"
+  ],
+  "variants": {},
+  "states": [
+    "rest"
+  ],
+  "tokensUsed": {
+    "container.margin-block-start": "role.space.section",
+    "title.margin-block": "role.space.snug",
+    "title.color": "role.color.ink",
+    "title.font-family": "role.font.display",
+    "title.font-size": "role.text.title",
+    "title.font-weight": "role.weight.display",
+    "list.background-color": "role.color.surface",
+    "list.border-width": "role.width.line",
+    "list.border-color": "role.color.line",
+    "list.border-radius": "role.radius.panel"
+  },
+  "rules": [
+    "A section with nothing in it shows the empty component, never a blank list."
+  ]
+}

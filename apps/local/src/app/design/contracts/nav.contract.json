@@ -1,0 +1,35 @@
+{
+  "component": "nav",
+  "purpose": "The pages: Today, Activity, Settings.",
+  "anatomy": [
+    "container",
+    "link"
+  ],
+  "variants": {},
+  "states": [
+    "rest",
+    "hover",
+    "current",
+    "focus-visible"
+  ],
+  "tokensUsed": {
+    "container.gap": "role.space.tight",
+    "link.padding-block": "role.space.tight",
+    "link.padding-inline": "role.space.inline",
+    "link.border-radius": "role.radius.control",
+    "link.color": "role.color.ink-quiet",
+    "link.font-size": "role.text.body",
+    "link.font-weight": "role.weight.label",
+    "link.transition-duration": "role.motion.fast",
+    "link.background-color.hover": "role.color.sunken",
+    "link.color.hover": "role.color.ink",
+    "link.background-color.current": "role.color.action-ground",
+    "link.color.current": "role.color.ink",
+    "link.font-weight.current": "role.weight.strong",
+    "link.outline-width.focus-visible": "role.width.focus",
+    "link.outline-color.focus-visible": "role.color.focus"
+  },
+  "rules": [
+    "The current page is marked by its ground and by a stronger weight, never by colour alone (rule 5)."
+  ]
+}
