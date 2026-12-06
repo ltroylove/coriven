@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2.706 -2.706 29.412 29.412" width="1024" height="1024">
+  <!-- The app's icon: the coriven mark (DESIGN.md, "The mark") on a rounded square of paper.
+       The ring spans 2..22 on the mark's 24-unit grid; the square adds 16% padding on each side
+       and has a corner radius of 22%. -->
+  <rect x="-2.706" y="-2.706" width="29.412" height="29.412" rx="6.471" ry="6.471" fill="#f9f5ee"/>
+  <path d="M21.66 9.41A10 10 0 1 1 14.59 2.34L13.68 5.72A6.5 6.5 0 1 0 18.28 10.32Z" fill="#241e1a"/>
+  <circle cx="17.83" cy="6.17" r="2" fill="#4174bf"/>
+</svg>
