@@ -13,8 +13,8 @@ How to install, check and start the code. The commands a Doctrine Developer run 
 | Install | `npm ci` | Installs every workspace from `package-lock.json`. |
 | Build | `npm run typecheck` | `tsc --noEmit` in `apps/web`, then in `packages/types`. |
 | Lint | `npm run lint` | `next lint` in `apps/web`, then in `apps/local` (ESLint `next/core-web-vitals`, `next/typescript`). |
-| Test | `npm test` | `vitest run` in `packages/types`, then in `apps/web`, then `node --test "scripts/local/*.test.mjs"`. |
-| Test some files | `npx vitest run {files}` | From the root; the root `vitest.config.ts` names both workspaces as projects, so a path in either resolves. |
+| Test | `npm test` | `vitest run` in `packages/types`, then in `apps/web`, `apps/local`, `packages/cli` and `apps/tray`, then `node --test "scripts/local/*.test.mjs"`. |
+| Test some files | `npx vitest run {files}` | From the root; the root `vitest.config.ts` names each of those workspaces as a project, so a path in any of them resolves. |
 | Release tests | none | `testRelease` is `null`. |
 | Start | `npm run dev:local` | `apps/local/scripts/dev-local.ts`: `apps/local` on 3200 against a throwaway, seeded database (see "Running locally"). |
 

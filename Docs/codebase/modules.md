@@ -31,7 +31,8 @@ The applications, each an npm workspace:
 They share no code. The tray talks to `apps/local` only over HTTP, with a `cvn_` token the operator
 pastes into it. The root `package.json` runs the web app and the tray with `npm run dev`,
 `npm run tray:dev` and `npm run tray:build`. The root `typecheck`, `lint` and `test` scripts and the
-root `vitest.config.ts` include `apps/local`.
+root `vitest.config.ts` include `apps/local`; the root `test` script and `vitest.config.ts` also
+include `apps/tray`.
 
 ## `apps/local/`
 
@@ -115,7 +116,9 @@ thin shell by rule (ADR-003): no database client, no recurrence math, no busines
 | `dist/index.html`, `dist/app.js` | The webview: the token form (paste a `cvn_` token; Save stores it with `secure_store` and calls `set_token` with `apiBaseUrl()`; Forget calls `secure_delete` and `forget_token`), the token state from `auth_status` and the `coriven://auth/token-refused` event, the autostart toggle, the reminder picker. Calls Rust through `window.__TAURI__.core.invoke`. |
 | `dist/config.example.js` | Template for the optional `dist/config.js` (gitignored, never committed): `window.CORIVEN_CONFIG.apiBaseUrl`, `http://127.0.0.1:3202`, which `app.js` also falls back to. |
 | `scripts/bundle-deps.js` | Run before `tauri dev`/`tauri build`: reports whether `dist/config.js` exists. |
-| `gen_icons.py`, `src-tauri/icons/` | Placeholder icon generator and icons. |
+| `src-tauri/icons/source/` | The icons' sources, drawn from the coriven mark (`apps/local/src/app/design/DESIGN.md`, "The mark"): `app.svg`, the mark on a rounded square of paper, from which `npx tauri icon` generates the bundle icons (`32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.ico`); `tray.svg`, the mark alone in pen on a transparent ground, rendered to `icon.png` (the tray icon) at 32 × 32. |
+| `tests/icons.test.js`, `vitest.config.js` | Vitest, run by the workspace's `test` script and the root `npm test`: each icon `tauri.conf.json` names exists with its format and size (read from the PNG and ICO headers), the tray icon's corners are transparent, and the source SVGs hold the mark in their colours. |
+| `gen_icons.py` | The old placeholder icon generator, no longer used. |
 
 - **Depends on:** `apps/local`'s tray routes, over HTTP with a `cvn_` token.
 - **Used by:** nobody in the code; it is run by the user on the desktop.
