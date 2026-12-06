@@ -1,0 +1,56 @@
+{
+  "component": "state",
+  "purpose": "A state's word with its dot: due, working, done, held, failed, resting.",
+  "anatomy": [
+    "container",
+    "dot"
+  ],
+  "variants": {
+    "state": [
+      "due",
+      "working",
+      "done",
+      "held",
+      "failed",
+      "resting"
+    ]
+  },
+  "states": [
+    "rest"
+  ],
+  "tokensUsed": {
+    "container.gap": "role.space.tight",
+    "container.padding-block": "role.space.hair",
+    "container.padding-inline": "role.space.tight",
+    "container.border-radius": "role.radius.tag",
+    "container.font-family": "role.font.prose",
+    "container.font-size": "role.text.label",
+    "container.font-weight": "role.weight.label",
+    "dot.inline-size": "role.space.snug",
+    "dot.block-size": "role.space.snug",
+    "dot.border-radius": "role.radius.tag",
+    "container.background-color.due": "role.color.due-ground",
+    "container.color.due": "role.color.due-ink",
+    "dot.background-color.due": "role.color.due",
+    "container.background-color.working": "role.color.working-ground",
+    "container.color.working": "role.color.working-ink",
+    "dot.background-color.working": "role.color.working",
+    "dot.animation-duration.working": "role.motion.pulse",
+    "container.background-color.done": "role.color.done-ground",
+    "container.color.done": "role.color.done-ink",
+    "dot.background-color.done": "role.color.done",
+    "container.background-color.held": "role.color.held-ground",
+    "container.color.held": "role.color.held-ink",
+    "dot.background-color.held": "role.color.held",
+    "container.background-color.failed": "role.color.failed-ground",
+    "container.color.failed": "role.color.failed-ink",
+    "dot.background-color.failed": "role.color.failed",
+    "container.background-color.resting": "role.color.resting-ground",
+    "container.color.resting": "role.color.resting-ink",
+    "dot.background-color.resting": "role.color.resting"
+  },
+  "rules": [
+    "Always the word, never the dot alone (rule 5).",
+    "Only working pulses, and not under prefers-reduced-motion (rule 1)."
+  ]
+}

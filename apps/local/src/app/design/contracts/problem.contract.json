@@ -1,0 +1,30 @@
+{
+  "component": "problem",
+  "purpose": "Something broke: a title, the message, and Try again. Never a stack trace.",
+  "anatomy": [
+    "container",
+    "title",
+    "message"
+  ],
+  "variants": {},
+  "states": [
+    "rest"
+  ],
+  "tokensUsed": {
+    "container.gap": "role.space.snug",
+    "container.padding-size": "role.space.panel",
+    "container.background-color": "role.color.surface",
+    "container.border-width": "role.width.line",
+    "container.border-color": "role.color.line",
+    "container.border-left-width": "role.width.edge",
+    "container.border-left-color": "role.color.failed",
+    "container.border-radius": "role.radius.panel",
+    "title.color": "role.color.ink",
+    "title.font-weight": "role.weight.strong",
+    "message.color": "role.color.ink-quiet",
+    "message.font-size": "role.text.small"
+  },
+  "rules": [
+    "Its edge is failed; a refusal by the person's own rule is never shown with it (rule 3)."
+  ]
+}

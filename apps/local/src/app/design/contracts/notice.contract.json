@@ -1,0 +1,34 @@
+{
+  "component": "notice",
+  "purpose": "One line from Coriven that something is the person's now: the first-run keys notice.",
+  "anatomy": [
+    "container",
+    "link"
+  ],
+  "variants": {},
+  "states": [
+    "rest",
+    "focus-visible"
+  ],
+  "tokensUsed": {
+    "container.gap": "role.space.tight",
+    "container.padding-block": "role.space.snug",
+    "container.padding-inline": "role.space.panel",
+    "container.background-color": "role.color.due-ground",
+    "container.border-left-width": "role.width.edge",
+    "container.border-left-color": "role.color.due",
+    "container.border-radius": "role.radius.panel",
+    "container.color": "role.color.due-ink",
+    "container.font-family": "role.font.voice",
+    "container.font-size": "role.text.voice",
+    "link.color": "role.color.due-ink",
+    "link.font-family": "role.font.prose",
+    "link.font-size": "role.text.body",
+    "link.font-weight": "role.weight.strong",
+    "link.outline-width.focus-visible": "role.width.focus",
+    "link.outline-color.focus-visible": "role.color.focus"
+  },
+  "rules": [
+    "Only for what is the person's now (rule 2), in Coriven's voice (rule 6); one at a time, no modal."
+  ]
+}

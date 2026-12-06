@@ -1,0 +1,61 @@
+{
+  "component": "row",
+  "purpose": "One line of the planner or the activity log, its time in the margin.",
+  "anatomy": [
+    "container",
+    "time",
+    "date",
+    "title",
+    "meta",
+    "actions"
+  ],
+  "variants": {
+    "state": [
+      "due",
+      "done",
+      "resting",
+      "held",
+      "failed"
+    ]
+  },
+  "states": [
+    "rest"
+  ],
+  "tokensUsed": {
+    "container.grid-template-columns": "role.width.margin",
+    "container.gap": "role.space.gap",
+    "container.padding-block": "role.space.row",
+    "container.padding-inline-end": "role.space.panel",
+    "container.border-bottom-width": "role.width.line",
+    "container.border-bottom-color": "role.color.line",
+    "container.border-left-width": "role.width.edge",
+    "time.padding-inline": "role.space.gap",
+    "time.border-right-width": "role.width.line",
+    "time.border-right-color": "role.color.line",
+    "time.color": "role.color.ink",
+    "time.font-family": "role.font.prose",
+    "date.color": "role.color.ink-quiet",
+    "date.font-size": "role.text.small",
+    "title.color": "role.color.ink",
+    "meta.gap": "role.space.tight",
+    "meta.margin-block-start": "role.space.hair",
+    "meta.color": "role.color.ink-quiet",
+    "meta.font-size": "role.text.small",
+    "actions.gap": "role.space.tight",
+    "container.border-left-color.due": "role.color.due",
+    "time.color.due": "role.color.due-ink",
+    "time.font-weight.due": "role.weight.strong",
+    "container.border-left-color.done": "role.color.done",
+    "title.color.done": "role.color.ink-quiet",
+    "container.border-left-color.resting": "role.color.resting",
+    "title.color.resting": "role.color.ink-quiet",
+    "container.border-left-color.held": "role.color.held",
+    "container.border-left-color.failed": "role.color.failed"
+  },
+  "rules": [
+    "The time sits in the margin column, in tabular figures, in the prose face (rule 7).",
+    "A row in a state carries its edge and the state component with its word (rule 5).",
+    "due is only for what is the person's now (rule 2); held is never shown as failed (rule 3).",
+    "Done and Snooze are quiet buttons, always visible on the row (rules 8, 9)."
+  ]
+}

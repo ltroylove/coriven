@@ -1,0 +1,40 @@
+{
+  "component": "segmented",
+  "purpose": "One choice from a few: the activity page's source filter.",
+  "anatomy": [
+    "container",
+    "option"
+  ],
+  "variants": {},
+  "states": [
+    "rest",
+    "hover",
+    "current",
+    "focus-visible"
+  ],
+  "tokensUsed": {
+    "container.gap": "role.space.hair",
+    "container.padding-size": "role.space.hair",
+    "container.background-color": "role.color.surface",
+    "container.border-width": "role.width.line",
+    "container.border-color": "role.color.line-strong",
+    "container.border-radius": "role.radius.control",
+    "option.padding-block": "role.space.hair",
+    "option.padding-inline": "role.space.inline",
+    "option.border-radius": "role.radius.control",
+    "option.color": "role.color.ink-quiet",
+    "option.font-family": "role.font.prose",
+    "option.font-size": "role.text.small",
+    "option.font-weight": "role.weight.label",
+    "option.color.hover": "role.color.ink",
+    "option.background-color.hover": "role.color.sunken",
+    "option.background-color.current": "role.color.action-ground",
+    "option.color.current": "role.color.ink",
+    "option.font-weight.current": "role.weight.strong",
+    "option.outline-width.focus-visible": "role.width.focus",
+    "option.outline-color.focus-visible": "role.color.focus"
+  },
+  "rules": [
+    "The chosen option is marked by its ground and weight, never by colour alone (rule 5)."
+  ]
+}

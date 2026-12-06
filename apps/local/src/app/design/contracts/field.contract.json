@@ -1,0 +1,42 @@
+{
+  "component": "field",
+  "purpose": "A labelled input, with a hint and, for a key, its last four characters.",
+  "anatomy": [
+    "container",
+    "label",
+    "input",
+    "hint",
+    "value"
+  ],
+  "variants": {},
+  "states": [
+    "rest",
+    "placeholder",
+    "focus-visible"
+  ],
+  "tokensUsed": {
+    "container.gap": "role.space.hair",
+    "label.color": "role.color.ink",
+    "label.font-size": "role.text.small",
+    "label.font-weight": "role.weight.label",
+    "input.padding-block": "role.space.snug",
+    "input.padding-inline": "role.space.inline",
+    "input.background-color": "role.color.surface",
+    "input.border-width": "role.width.line",
+    "input.border-color": "role.color.line-field",
+    "input.border-radius": "role.radius.control",
+    "input.color": "role.color.ink",
+    "input.font-family": "role.font.prose",
+    "input.font-size": "role.text.body",
+    "input.color.placeholder": "role.color.ink-faint",
+    "input.outline-width.focus-visible": "role.width.focus",
+    "input.outline-color.focus-visible": "role.color.focus",
+    "hint.color": "role.color.ink-quiet",
+    "hint.font-size": "role.text.small",
+    "value.font-family": "role.font.mono",
+    "value.font-size": "role.text.small"
+  },
+  "rules": [
+    "The border is line-field, at least 3:1 against the surface, because it is how the field is found."
+  ]
+}

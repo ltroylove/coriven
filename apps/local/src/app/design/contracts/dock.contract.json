@@ -1,0 +1,37 @@
+{
+  "component": "dock",
+  "purpose": "The chat's column, docked on the right, or its drawer below about 900px.",
+  "anatomy": [
+    "container",
+    "head",
+    "thread"
+  ],
+  "variants": {
+    "placement": [
+      "drawer"
+    ]
+  },
+  "states": [
+    "rest"
+  ],
+  "tokensUsed": {
+    "container.inline-size": "role.width.chat",
+    "container.background-color": "role.color.surface",
+    "container.border-left-width": "role.width.line",
+    "container.border-left-color": "role.color.line",
+    "container.border-left-color.drawer": "role.color.line-strong",
+    "head.gap": "role.space.gap",
+    "head.padding-block": "role.space.snug",
+    "head.padding-inline": "role.space.panel",
+    "head.border-bottom-width": "role.width.line",
+    "head.border-bottom-color": "role.color.line",
+    "head.color": "role.color.ink-quiet",
+    "head.font-size": "role.text.small",
+    "head.font-weight": "role.weight.label",
+    "thread.gap": "role.space.panel",
+    "thread.padding-size": "role.space.panel"
+  },
+  "rules": [
+    "The dock is width.chat wide and never takes the page (rule 11)."
+  ]
+}

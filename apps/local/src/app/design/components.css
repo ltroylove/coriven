@@ -1,0 +1,523 @@
+/* coriven — component CSS (decision 008).
+ *
+ * Each contract's component, styled with the system's roles only. Token purity runs on this
+ * file, and the contracts gate checks that every role a contract lists is used in that
+ * component's rules. The app's own CSS adds its layout (the grid of page and dock, the drawer's
+ * position) and never restates a component.
+ */
+
+/* shell — contracts/shell.contract.json. The page itself: paper, ink and the prose voice. */
+.shell {
+  background: var(--role-color-ground);
+  color: var(--role-color-ink);
+  font-family: var(--role-font-prose);
+  font-size: var(--role-text-body);
+  font-weight: var(--role-weight-body);
+  line-height: 1.5;
+}
+.shell__main {
+  max-inline-size: var(--role-width-measure);
+  padding-inline: var(--role-space-section);
+  padding-block-end: var(--role-space-section);
+}
+
+/* appbar — contracts/appbar.contract.json. The header: the mark, the name, the nav. */
+.appbar {
+  display: flex;
+  align-items: center;
+  gap: var(--role-space-section);
+  padding-block: var(--role-space-snug);
+  padding-inline: var(--role-space-panel);
+  background: var(--role-color-surface);
+  border-bottom: var(--role-width-line) solid var(--role-color-line);
+}
+
+/* wordmark — contracts/wordmark.contract.json. The mark and "Coriven". */
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--role-space-tight);
+  color: var(--role-color-ink);
+  font-family: var(--role-font-display);
+  font-size: var(--role-text-title);
+  font-weight: var(--role-weight-display);
+  text-decoration: none;
+}
+.wordmark__ring { fill: var(--role-color-mark-ring); }
+.wordmark__dot { fill: var(--role-color-mark-dot); }
+
+/* nav — contracts/nav.contract.json. The pages: Today, Activity, Settings. */
+.nav {
+  display: flex;
+  gap: var(--role-space-tight);
+}
+.nav__link {
+  padding-block: var(--role-space-tight);
+  padding-inline: var(--role-space-inline);
+  border-radius: var(--role-radius-control);
+  color: var(--role-color-ink-quiet);
+  font-size: var(--role-text-body);
+  font-weight: var(--role-weight-label);
+  text-decoration: none;
+  transition: background-color var(--role-motion-fast), color var(--role-motion-fast);
+}
+.nav__link:hover { background: var(--role-color-sunken); color: var(--role-color-ink); }
+.nav__link[aria-current="page"] {
+  background: var(--role-color-action-ground);
+  color: var(--role-color-ink);
+  font-weight: var(--role-weight-strong);
+}
+.nav__link:focus-visible { outline: var(--role-width-focus) solid var(--role-color-focus); outline-offset: 2px; }
+
+/* dock — contracts/dock.contract.json. The chat's column, docked on the right, or its drawer. */
+.dock {
+  display: flex;
+  flex-direction: column;
+  inline-size: var(--role-width-chat);
+  max-inline-size: 100%;
+  background: var(--role-color-surface);
+  border-left: var(--role-width-line) solid var(--role-color-line);
+}
+.dock--drawer { border-left-color: var(--role-color-line-strong); }
+.dock__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--role-space-gap);
+  padding-block: var(--role-space-snug);
+  padding-inline: var(--role-space-panel);
+  border-bottom: var(--role-width-line) solid var(--role-color-line);
+  color: var(--role-color-ink-quiet);
+  font-size: var(--role-text-small);
+  font-weight: var(--role-weight-label);
+}
+.dock__thread {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: var(--role-space-panel);
+  padding: var(--role-space-panel);
+  overflow-y: auto;
+}
+
+/* pagehead — contracts/pagehead.contract.json. The one large type on a page. */
+.pagehead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--role-space-gap);
+  padding-block-start: var(--role-space-page);
+  padding-block-end: var(--role-space-panel);
+}
+.pagehead__title {
+  margin: 0;
+  color: var(--role-color-ink);
+  font-family: var(--role-font-display);
+  font-size: var(--role-text-display);
+  font-weight: var(--role-weight-display);
+  line-height: 1.15;
+}
+.pagehead__aside {
+  color: var(--role-color-ink-quiet);
+  font-size: var(--role-text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+/* section — contracts/section.contract.json. A titled group of rows on a page. */
+.section { margin-block-start: var(--role-space-section); }
+.section__title {
+  margin-block: 0 var(--role-space-snug);
+  color: var(--role-color-ink);
+  font-family: var(--role-font-display);
+  font-size: var(--role-text-title);
+  font-weight: var(--role-weight-display);
+}
+.section__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--role-color-surface);
+  border: var(--role-width-line) solid var(--role-color-line);
+  border-radius: var(--role-radius-panel);
+}
+
+/* row — contracts/row.contract.json. One line of the planner: its time in the margin. */
+.row {
+  display: grid;
+  grid-template-columns: var(--role-width-margin) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--role-space-gap);
+  padding-block: var(--role-space-row);
+  padding-inline-end: var(--role-space-panel);
+  border-bottom: var(--role-width-line) solid var(--role-color-line);
+  border-left: var(--role-width-edge) solid transparent;
+}
+.row:last-child { border-bottom: 0; }
+.row__time {
+  padding-inline: var(--role-space-gap);
+  border-right: var(--role-width-line) solid var(--role-color-line);
+  color: var(--role-color-ink);
+  font-family: var(--role-font-prose);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.row__date {
+  display: block;
+  color: var(--role-color-ink-quiet);
+  font-size: var(--role-text-small);
+}
+.row__title { color: var(--role-color-ink); }
+.row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--role-space-tight);
+  margin-block-start: var(--role-space-hair);
+  color: var(--role-color-ink-quiet);
+  font-size: var(--role-text-small);
+}
+.row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--role-space-tight);
+}
+.row--due { border-left-color: var(--role-color-due); }
+.row--due .row__time { color: var(--role-color-due-ink); font-weight: var(--role-weight-strong); }
+.row--done { border-left-color: var(--role-color-done); }
+.row--done .row__title { color: var(--role-color-ink-quiet); text-decoration: line-through; }
+.row--resting { border-left-color: var(--role-color-resting); }
+.row--resting .row__title { color: var(--role-color-ink-quiet); }
+.row--held { border-left-color: var(--role-color-held); }
+.row--failed { border-left-color: var(--role-color-failed); }
+
+/* state — contracts/state.contract.json. A state's word, with its dot. The only thing that moves. */
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--role-space-tight);
+  padding-block: var(--role-space-hair);
+  padding-inline: var(--role-space-tight);
+  border-radius: var(--role-radius-tag);
+  font-family: var(--role-font-prose);
+  font-size: var(--role-text-label);
+  font-weight: var(--role-weight-label);
+  white-space: nowrap;
+}
+.state::before {
+  content: "";
+  inline-size: var(--role-space-snug);
+  block-size: var(--role-space-snug);
+  border-radius: var(--role-radius-tag);
+  background: currentColor;
+}
+.state--due { background: var(--role-color-due-ground); color: var(--role-color-due-ink); }
+.state--due::before { background: var(--role-color-due); }
+.state--working { background: var(--role-color-working-ground); color: var(--role-color-working-ink); }
+.state--working::before { background: var(--role-color-working); animation: coriven-pulse var(--role-motion-pulse) ease-in-out infinite; }
+.state--done { background: var(--role-color-done-ground); color: var(--role-color-done-ink); }
+.state--done::before { background: var(--role-color-done); }
+.state--held { background: var(--role-color-held-ground); color: var(--role-color-held-ink); }
+.state--held::before { background: var(--role-color-held); }
+.state--failed { background: var(--role-color-failed-ground); color: var(--role-color-failed-ink); }
+.state--failed::before { background: var(--role-color-failed); }
+.state--resting { background: var(--role-color-resting-ground); color: var(--role-color-resting-ink); }
+.state--resting::before { background: var(--role-color-resting); }
+@keyframes coriven-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .state--working::before { animation: none; }
+}
+
+/* tag — contracts/tag.contract.json. A source: a word, never a colour. */
+.tag {
+  display: inline-block;
+  padding-inline: var(--role-space-tight);
+  border-radius: var(--role-radius-tag);
+  background: var(--role-color-sunken);
+  color: var(--role-color-ink-quiet);
+  font-family: var(--role-font-prose);
+  font-size: var(--role-text-label);
+  font-weight: var(--role-weight-label);
+}
+
+/* message — contracts/message.contract.json. A turn in the chat: the person's, or Coriven's. */
+.message {
+  display: flex;
+  flex-direction: column;
+  gap: var(--role-space-hair);
+  color: var(--role-color-ink);
+}
+.message__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.message--person {
+  align-self: flex-end;
+  max-inline-size: 85%;
+  padding-block: var(--role-space-snug);
+  padding-inline: var(--role-space-inline);
+  background: var(--role-color-sunken);
+  border-radius: var(--role-radius-panel);
+  font-family: var(--role-font-prose);
+  font-size: var(--role-text-body);
+}
+.message--coriven {
+  font-family: var(--role-font-voice);
+  font-size: var(--role-text-voice);
+  line-height: 1.55;
+}
+.message__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--role-space-tight);
+  color: var(--role-color-ink-quiet);
+  font-family: var(--role-font-prose);
+  font-size: var(--role-text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+/* toolcard — contracts/toolcard.contract.json. A tool call: one line until opened. */
+.toolcard {
+  background: var(--role-color-surface);
+  border: var(--role-width-line) solid var(--role-color-line);
+  border-radius: var(--role-radius-panel);
+  font-size: var(--role-text-small);
+}
+.toolcard--working { border-left: var(--role-width-edge) solid var(--role-color-working); }
+.toolcard--failed { border-left: var(--role-width-edge) solid var(--role-color-failed); }
+.toolcard__head {
+  display: flex;
+  align-items: center;
+  gap: var(--role-space-tight);
+  inline-size: 100%;
+  padding-block: var(--role-space-tight);
+  padding-inline: var(--role-space-inline);
+  background: transparent;
+  border: 0;
+  border-radius: var(--role-radius-panel);
+  color: var(--role-color-ink);
+  font-family: var(--role-font-prose);
+  font-size: var(--role-text-small);
+  text-align: left;
+  cursor: pointer;
+}
+.toolcard__head:hover { background: var(--role-color-sunken); }
+.toolcard__head:focus-visible { outline: var(--role-width-focus) solid var(--role-color-focus); outline-offset: 2px; }
+.toolcard__name { font-family: var(--role-font-mono); }
+.toolcard__chevron { margin-inline-start: auto; color: var(--role-color-ink-quiet); transition: transform var(--role-motion-fast); }
+.toolcard__head[aria-expanded="true"] .toolcard__chevron { transform: rotate(90deg); }
+.toolcard__body {
+  margin: 0;
+  padding-block: var(--role-space-snug);
+  padding-inline: var(--role-space-inline);
+  background: var(--role-color-sunken);
+  border-top: var(--role-width-line) solid var(--role-color-line);
+  color: var(--role-color-ink);
+  font-family: var(--role-font-mono);
+  font-size: var(--role-text-label);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* composer — contracts/composer.contract.json. Where the person writes to Coriven. */
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--role-space-tight);
+  padding: var(--role-space-panel);
+  background: var(--role-color-surface);
+  border-top: var(--role-width-line) solid var(--role-color-line);
+}
+.composer__row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--role-space-tight);
+}
+.composer__input {
+  flex: 1;
+  min-block-size: var(--role-space-page);
+  padding-block: var(--role-space-snug);
+  padding-inline: var(--role-space-inline);
+  background: var(--role-color-surface);
+  border: var(--role-width-line) solid var(--role-color-line-field);
+  border-radius: var(--role-radius-control);
+  color: var(--role-color-ink);
+  font-family: var(--role-font-prose);
+  font-size: var(--role-text-body);
+  line-height: 1.5;
+  resize: none;
+}
+.composer__input::placeholder { color: var(--role-color-ink-faint); }
+.composer__input:focus-visible { outline: var(--role-width-focus) solid var(--role-color-focus); outline-offset: 2px; }
+.composer__input:disabled { background: var(--role-color-sunken); color: var(--role-color-ink-faint); }
+.composer__hint { color: var(--role-color-ink-quiet); font-size: var(--role-text-small); }
+
+/* button — contracts/button.contract.json. The one solid action, or a quiet one on a row. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--role-space-tight);
+  padding-block: var(--role-space-tight);
+  padding-inline: var(--role-space-inline);
+  border: var(--role-width-line) solid transparent;
+  border-radius: var(--role-radius-control);
+  font-family: var(--role-font-prose);
+  font-size: var(--role-text-small);
+  font-weight: var(--role-weight-label);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--role-motion-fast), border-color var(--role-motion-fast);
+}
+.button--primary {
+  padding-block: var(--role-space-snug);
+  background: var(--role-color-action);
+  color: var(--role-color-on-action);
+  font-size: var(--role-text-body);
+  font-weight: var(--role-weight-strong);
+}
+.button--primary:hover { background: var(--role-color-action-strong); }
+.button--quiet {
+  background: var(--role-color-surface);
+  border-color: var(--role-color-line-strong);
+  color: var(--role-color-ink);
+}
+.button--quiet:hover { background: var(--role-color-sunken); }
+.button:focus-visible { outline: var(--role-width-focus) solid var(--role-color-focus); outline-offset: 2px; }
+.button:disabled {
+  background: var(--role-color-sunken);
+  border-color: var(--role-color-line);
+  color: var(--role-color-ink-faint);
+  cursor: not-allowed;
+}
+
+/* field — contracts/field.contract.json. A labelled input: a key, a filter's search. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--role-space-hair);
+}
+.field__label { color: var(--role-color-ink); font-size: var(--role-text-small); font-weight: var(--role-weight-label); }
+.field__input {
+  padding-block: var(--role-space-snug);
+  padding-inline: var(--role-space-inline);
+  background: var(--role-color-surface);
+  border: var(--role-width-line) solid var(--role-color-line-field);
+  border-radius: var(--role-radius-control);
+  color: var(--role-color-ink);
+  font-family: var(--role-font-prose);
+  font-size: var(--role-text-body);
+}
+.field__input::placeholder { color: var(--role-color-ink-faint); }
+.field__input:focus-visible { outline: var(--role-width-focus) solid var(--role-color-focus); outline-offset: 2px; }
+.field__hint { color: var(--role-color-ink-quiet); font-size: var(--role-text-small); }
+.field__value { font-family: var(--role-font-mono); font-size: var(--role-text-small); }
+
+/* segmented — contracts/segmented.contract.json. One choice from a few: the activity's source filter. */
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--role-space-hair);
+  padding: var(--role-space-hair);
+  background: var(--role-color-surface);
+  border: var(--role-width-line) solid var(--role-color-line-strong);
+  border-radius: var(--role-radius-control);
+}
+.segmented__option {
+  padding-block: var(--role-space-hair);
+  padding-inline: var(--role-space-inline);
+  background: transparent;
+  border: 0;
+  border-radius: var(--role-radius-control);
+  color: var(--role-color-ink-quiet);
+  font-family: var(--role-font-prose);
+  font-size: var(--role-text-small);
+  font-weight: var(--role-weight-label);
+  text-decoration: none;
+  cursor: pointer;
+}
+.segmented__option:hover { color: var(--role-color-ink); background: var(--role-color-sunken); }
+.segmented__option[aria-current="true"] {
+  background: var(--role-color-action-ground);
+  color: var(--role-color-ink);
+  font-weight: var(--role-weight-strong);
+}
+.segmented__option:focus-visible { outline: var(--role-width-focus) solid var(--role-color-focus); outline-offset: 2px; }
+
+/* notice — contracts/notice.contract.json. One line from Coriven that something is the person's now. */
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--role-space-tight);
+  padding-block: var(--role-space-snug);
+  padding-inline: var(--role-space-panel);
+  background: var(--role-color-due-ground);
+  border-left: var(--role-width-edge) solid var(--role-color-due);
+  border-radius: var(--role-radius-panel);
+  color: var(--role-color-due-ink);
+  font-family: var(--role-font-voice);
+  font-size: var(--role-text-voice);
+}
+.notice__link {
+  color: var(--role-color-due-ink);
+  font-family: var(--role-font-prose);
+  font-size: var(--role-text-body);
+  font-weight: var(--role-weight-strong);
+}
+.notice__link:focus-visible { outline: var(--role-width-focus) solid var(--role-color-focus); outline-offset: 2px; }
+
+/* empty — contracts/empty.contract.json. Nothing here yet, said in Coriven's voice. */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--role-space-snug);
+  padding-block: var(--role-space-panel);
+  padding-inline: var(--role-space-panel);
+}
+.empty__title {
+  margin: 0;
+  color: var(--role-color-ink);
+  font-family: var(--role-font-voice);
+  font-size: var(--role-text-voice);
+}
+.empty__help { margin: 0; color: var(--role-color-ink-quiet); font-size: var(--role-text-small); }
+
+/* skeleton — contracts/skeleton.contract.json. Loading: still lines, no shimmer. */
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--role-space-snug);
+  padding: var(--role-space-panel);
+}
+.skeleton__line {
+  block-size: var(--role-text-body);
+  background: var(--role-color-sunken);
+  border-radius: var(--role-radius-control);
+}
+.skeleton__label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* problem — contracts/problem.contract.json. Something broke: what, and Try again. */
+.problem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--role-space-snug);
+  padding: var(--role-space-panel);
+  background: var(--role-color-surface);
+  border: var(--role-width-line) solid var(--role-color-line);
+  border-left: var(--role-width-edge) solid var(--role-color-failed);
+  border-radius: var(--role-radius-panel);
+}
+.problem__title { margin: 0; color: var(--role-color-ink); font-weight: var(--role-weight-strong); }
+.problem__message { margin: 0; color: var(--role-color-ink-quiet); font-size: var(--role-text-small); }
