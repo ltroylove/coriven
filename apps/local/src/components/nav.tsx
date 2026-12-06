@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation'
 export const NAV_LINKS: { label: string; href: string }[] = [
   { label: 'Today', href: '/' },
   { label: 'Activity', href: '/activity' },
+  { label: 'Settings', href: '/settings' },
 ]
 
 /**
