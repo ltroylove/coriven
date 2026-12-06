@@ -116,6 +116,49 @@ describe('the settings page', () => {
     expect(anthropic.textContent).toContain('Enter a key first')
     expect(anthropic.querySelector('.field__value')).toBeNull()
   })
+
+  it.each([
+    ['is not valid JSON', '{ not json', 'is not valid JSON'],
+    ['does not hold a JSON object', '[1, 2]', 'does not hold a JSON object'],
+  ])('a config file that %s: the page still renders its pagehead, the error in state--failed, and both keys as not set', async (_label, content, words) => {
+    config.write(content)
+    const { container } = await renderSettings()
+    expect(container.querySelectorAll('header.pagehead')).toHaveLength(1)
+    const alert = container.querySelector('main > [role="alert"]')
+    expect(alert?.querySelector('.state.state--failed')).not.toBeNull()
+    expect(alert?.textContent).toContain(config.file())
+    expect(alert?.textContent).toContain(words)
+    for (const label of ['Anthropic API key', 'Gemini API key']) {
+      expect(field(container, label).querySelector('.state.state--due')?.textContent).toBe('Needs a key')
+    }
+  })
+
+  it('a config file that cannot be read leaves a key from its environment variable shown as set', async () => {
+    config.write('{ not json')
+    process.env.GEMINI_API_KEY = GEMINI
+    const { container } = await renderSettings()
+    expect(container.querySelector('main > [role="alert"] .state--failed')).not.toBeNull()
+    expect(field(container, 'Gemini API key').querySelector('.state.state--done')?.textContent).toBe('Set')
+    expect(field(container, 'Anthropic API key').querySelector('.state.state--due')?.textContent).toBe('Needs a key')
+  })
+
+  it('with no config path to be found (APPDATA or HOME unset), the page still renders and says why', async () => {
+    const saved = { CORIVEN_CONFIG_PATH: process.env.CORIVEN_CONFIG_PATH, APPDATA: process.env.APPDATA, HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME }
+    for (const k of Object.keys(saved)) delete process.env[k]
+    try {
+      const { container } = await renderSettings()
+      expect(container.querySelectorAll('header.pagehead')).toHaveLength(1)
+      const alert = container.querySelector('main > [role="alert"]')
+      expect(alert?.querySelector('.state.state--failed')).not.toBeNull()
+      expect(alert?.textContent).toMatch(/(APPDATA|HOME) is not set/)
+      expect(container.querySelectorAll('form')).toHaveLength(2)
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k]
+        else process.env[k] = v
+      }
+    }
+  })
 })
 
 describe('the settings action', () => {
