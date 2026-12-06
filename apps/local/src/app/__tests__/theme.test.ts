@@ -1,9 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { compile } from 'tailwindcss'
 import { describe, expect, it } from 'vitest'
+import { compileTheme } from './compile-theme'
 
 const APP = dirname(dirname(fileURLToPath(import.meta.url)))
 const SRC = dirname(APP)
@@ -121,15 +120,7 @@ describe('no state colour utilities', () => {
   })
 
   it('AC4: theme.css compiles no success, warning or danger utility', async () => {
-    const require = createRequire(import.meta.url)
-    const compiler = await compile(theme, {
-      base: APP,
-      loadStylesheet: async (id: string, base: string) => {
-        const path = id === 'tailwindcss' ? require.resolve('tailwindcss/index.css') : join(base, id)
-        return { path, base: dirname(path), content: readFileSync(path, 'utf8') }
-      },
-    })
-    const css = compiler.build(['text-danger', 'bg-success', 'border-warning'])
+    const css = await compileTheme(theme, APP, ['text-danger', 'bg-success', 'border-warning'])
     expect(css).not.toMatch(/\.(text-danger|bg-success|border-warning)\s*\{/)
   })
 })

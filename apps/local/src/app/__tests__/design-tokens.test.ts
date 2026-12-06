@@ -1,9 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { compile } from 'tailwindcss'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { compileTheme } from './compile-theme'
 
 const APP = dirname(dirname(fileURLToPath(import.meta.url)))
 const SRC = dirname(APP)
@@ -96,15 +95,7 @@ describe('theme.css', () => {
   })
 
   it('AC1: compiles with Tailwind v4 into role utilities that read the design system roles', async () => {
-    const require = createRequire(import.meta.url)
-    const compiler = await compile(theme, {
-      base: APP,
-      loadStylesheet: async (id: string, base: string) => {
-        const path = id === 'tailwindcss' ? require.resolve('tailwindcss/index.css') : join(base, id)
-        return { path, base: dirname(path), content: readFileSync(path, 'utf8') }
-      },
-    })
-    const css = compiler.build(['bg-surface', 'text-muted', 'border-border', 'bg-accent'])
+    const css = await compileTheme(theme, APP, ['bg-surface', 'text-muted', 'border-border', 'bg-accent'])
     const rule = (selector: string) => {
       const match = css.match(new RegExp(`\\.${selector}\\s*\\{([^}]*)\\}`))
       expect(match, `no rule for .${selector}`).not.toBeNull()
@@ -123,6 +114,14 @@ describe('the layout and the page', () => {
     expect(layout).toMatch(/import\s+['"]\.\/theme\.css['"]/)
     const body = layout.match(/<body\s+className="([^"]*)"/)?.[1]?.split(/\s+/) ?? []
     expect(body).toContain('shell')
+  })
+
+  it('AC1: the shell component paints <body> with the ground and ink roles', () => {
+    const components = readFileSync(join(APP, 'design', 'components.css'), 'utf8')
+    const shell = components.match(/(?:^|\n)\.shell\s*\{([^}]*)\}/)?.[1]
+    expect(shell, 'components.css has no .shell rule').toBeDefined()
+    expect(shell).toMatch(/(?:^|[\s;])background\s*:\s*var\(--role-color-ground\)/)
+    expect(shell).toMatch(/(?:^|[\s;])color\s*:\s*var\(--role-color-ink\)/)
   })
 
   it('AC5: page.tsx uses text-muted', () => {
