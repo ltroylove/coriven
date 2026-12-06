@@ -4,7 +4,10 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
 /** The app's pages, in the order the nav shows them. A new page adds its entry here. */
-export const NAV_LINKS: { label: string; href: string }[] = [{ label: 'Today', href: '/' }]
+export const NAV_LINKS: { label: string; href: string }[] = [
+  { label: 'Today', href: '/' },
+  { label: 'Activity', href: '/activity' },
+]
 
 /**
  * The pages: the design system's `nav` (design/contracts/nav.contract.json). The current page is

@@ -23,6 +23,22 @@ export function withServerDbEnv(paths: () => { db: string; backup: string }): vo
   })
 }
 
+/**
+ * Sets `TZ` to `zone` before each test and puts the old value back afterwards, so local times are
+ * known. Call it at the top of a test file.
+ */
+export function withTimezone(zone: string): void {
+  let saved: string | undefined
+  beforeEach(() => {
+    saved = process.env.TZ
+    process.env.TZ = zone
+  })
+  afterEach(() => restore('TZ', saved))
+}
+
+/** A local ISO-8601 time with its offset, such as `2026-12-06T12:30:00-06:00`. */
+export const LOCAL_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/
+
 /** In memory: no file, and no backup is ever written. */
 export const IN_MEMORY = { db: ':memory:', backup: ':memory-backups-unused:' }
 
