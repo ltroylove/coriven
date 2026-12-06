@@ -8,13 +8,15 @@
     "tauri": "tauri",
     "dev": "node scripts/bundle-deps.js && tauri dev",
     "build": "node scripts/bundle-deps.js && tauri build",
-    "bundle-deps": "node scripts/bundle-deps.js"
+    "bundle-deps": "node scripts/bundle-deps.js",
+    "test": "vitest run"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.5.0",
     "@tauri-apps/plugin-autostart": "^2.5.1"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.11.4"
+    "@tauri-apps/cli": "^2.11.4",
+    "vitest": "^4.1.9"
   }
 }
