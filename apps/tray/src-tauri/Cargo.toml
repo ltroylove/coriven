@@ -18,6 +18,15 @@ tauri-build = { version = "2.6", features = [] }
 
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = "1.1"
+# B-1: the Job Object that owns the service and worker processes the tray starts (service.rs),
+# so they and their `node` children end when the tray quits or crashes.
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+] }
 
 [dependencies]
 tauri = { version = "2.11", features = ["tray-icon"] }

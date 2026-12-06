@@ -8,7 +8,7 @@ A Tauri v2 thin-shell desktop tray application for Coriven. Runs as a background
 
 ## Connecting the tray to the local service
 
-1. Start the local service: `npm run start -w apps/local` (the daily instance, `http://127.0.0.1:3202`).
+1. Start the local service. With `service.repo_dir` set (below), the tray starts it itself; otherwise run `npm run start -w apps/local` (the daily instance, `http://127.0.0.1:3202`).
 2. Make a token for the tray:
 
    ```bash
@@ -25,6 +25,43 @@ A Tauri v2 thin-shell desktop tray application for Coriven. Runs as a background
 ### `apiBaseUrl`
 
 The tray polls `http://127.0.0.1:3202` by default. To point it elsewhere — `npm run dev -w apps/local` on `http://127.0.0.1:3201`, say — copy `dist/config.example.js` to `dist/config.js` (gitignored) and set `apiBaseUrl`. The tray's CSP allows only `127.0.0.1:3202` and `127.0.0.1:3201`. The `CORIVEN_WEB_URL` environment variable also overrides the default at launch.
+
+---
+
+## Starting the service and the worker
+
+The tray starts Coriven, so its **Start with Windows** autostart brings up the whole app (`src-tauri/src/service.rs`).
+
+**One-time operator step:** build the app, then tell the tray where the coriven checkout is.
+
+1. In the checkout: `npm run build -w apps/local`.
+2. In Coriven's `config.json` (`%APPDATA%\coriven\config.json` on Windows, the file the CLI and the service read), add:
+
+   ```json
+   { "service": { "repo_dir": "C:\\path\\to\\coriven" } }
+   ```
+
+   The tray reads only `service.repo_dir`; it never logs any other key in the file, and an unreadable file is reported by its path only.
+
+At start the tray:
+
+- reads `service.repo_dir`. Without it, it starts nothing and says it is not configured;
+- checks `GET <base URL>/api/health` with a 2-second timeout. If the service answers (a dev session, say), it starts nothing;
+- otherwise, without `<repo_dir>/apps/local/.next` it starts nothing and says the app is not built;
+- otherwise it starts `npm run start -w apps/local` (the service, on 3202) and `npm run worker -w apps/local` (the worker) in `repo_dir`, with no console window. On Windows both are in one Job Object with kill-on-close, so they and their `node` children end when the tray quits or crashes.
+
+Their output goes to `service.log` in the tray's own app-data folder (`%APPDATA%\app.coriven.tray\`), replaced at each start. If one of them exits, the tray says so and does not restart it; quit and start the tray again once `service.log` shows what went wrong. Every 3 seconds the tray checks `/api/health` again, whether it started the service or found it running, so the status follows it.
+
+The menu's first item shows the status:
+
+| Item | Meaning |
+|------|---------|
+| Service: starting | Started; waiting for `/api/health` to answer |
+| Service: running | `/api/health` answers |
+| Service: not answering | It was running, and `/api/health` no longer answers; it turns running again when it does |
+| Service: not configured | No `service.repo_dir` in `config.json` |
+| Service: not built — run npm run build -w apps/local | `apps/local/.next` is missing |
+| Service: stopped (see log) | A process the tray started has exited, or could not be started |
 
 ---
 
@@ -74,7 +111,7 @@ Saving a token sets the base URL to `dist/config.js`'s `apiBaseUrl`, or `http://
 cargo test --manifest-path apps/tray/src-tauri/Cargo.toml
 ```
 
-The root `npm test` does not run it. `src-tauri/tests/local_service.rs` checks the requests sent to the local service and the token states; `scripts/local/tray-local.test.mjs` (run by the root `npm test`) checks the webview, the CSP and the config.
+The root `npm test` does not run it. `src-tauri/tests/local_service.rs` checks the requests sent to the local service and the token states; `src-tauri/tests/service.rs` checks the config read, the start commands, the start decision against a local listener, the status texts, the health watch of a service found running, and (on Windows) starting and stopping a stand-in process in the Job Object, with the process it starts; `scripts/local/tray-local.test.mjs` (run by the root `npm test`) checks the webview, the CSP and the config.
 
 ---
 
@@ -127,14 +164,15 @@ This dismissal is per-machine and per-binary hash; it resets when the binary cha
 
 | Action | Result |
 |--------|--------|
-| App launches | Tray icon appears; no window opens; no taskbar entry; a stored token is loaded and polling starts |
+| App launches | Tray icon appears; no window opens; no taskbar entry; a stored token is loaded and polling starts; the service and the worker start unless the service already answers (see "Starting the service and the worker") |
+| **Service: …** (disabled) | The service status: running, starting, not answering, not configured, not built, or stopped (see log) |
 | Every 5 minutes | `GET /api/tasks/due` with `Authorization: Bearer <token>`; a due reminder fires a toast |
 | Left-click tray icon, or **Token…** | The token window: save or forget the token, the token state, the autostart toggle |
 | **Open App** | Default browser opens at the base URL |
 | **Due reminders…** | The snooze/dismiss picker for the first due reminder |
 | **Snooze All (1h)** | `POST /api/tasks/<reminder id>/snooze` with `{ "minutes": 60 }` for each due reminder |
 | **Toggle Autostart** | Turns start-on-login on or off |
-| **Quit** | App exits cleanly; tray icon disappears; no orphan process |
+| **Quit** | The service and worker processes the tray started stop (only those; a service it found already running is left alone); app exits cleanly; tray icon disappears; no orphan process |
 
 Dismiss stays local to the tray. The briefing, approval and pattern pollers (`briefing.rs`, `approvals.rs`, `patterns.rs`) are in the tree but not started: the local service has no such routes yet.
 
@@ -160,7 +198,6 @@ To regenerate placeholders: `python3 apps/tray/gen_icons.py` (requires Pillow).
 | Feature | Where |
 |---------|-------|
 | Briefings, approvals and patterns on the local service | later; their pollers are not started |
-| Starting the local service with Windows | Phase 5 |
 | Mac packaging | Epic 8 |
 | Code signing + SmartScreen trust | Epic 8 |
 
