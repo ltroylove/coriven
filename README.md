@@ -18,9 +18,21 @@ about the user? The parts that answer it are the point, and they work — the me
 constraint gate, and the approval queue with an append-only audit log. The UI is scaffolding:
 enough to exercise the system, not a product surface.
 
-Development paused once the design question had an answer. The decisions are recorded in the
-ADRs below; the open questions (sync vs. async context building, a real design pass) are in
-`docs/planning/backlog.md`.
+Development paused in September 2026 once the design question had an answer, and **resumed on
+2026-12-02**. The direction now is access from the terminal: a `coriven` CLI and MCP server, so
+Claude Code can add tasks and reminders, tell Coriven facts and read its memory, through the same
+constraint check and approval queue as the in-app chat.
+
+On 2026-12-04 Coriven became **local-first and single-user**
+([ADR-017](Docs/architecture/decisions/ADR-017-local-first-single-user.md)):
+- one service on the owner's PC, reachable only from `127.0.0.1`;
+- data in a SQLite file outside the repository;
+- a browser UI and the tray;
+- nothing hosted.
+
+It is being rebuilt in `apps/local`. `apps/web`, the hosted Next.js and Supabase app described below,
+is kept as the reference until the rebuild replaces it. The open work is in
+[`Docs/open-work.md`](Docs/open-work.md).
 
 ---
 
@@ -36,17 +48,17 @@ ADRs below; the open questions (sync vs. async context building, a real design p
 
 ## Design decisions worth reading
 
-The architecture is documented in [`docs/architecture/`](docs/architecture/), including 9 ADRs. Three
+The architecture is documented in [`Docs/architecture/`](Docs/architecture/), including 9 ADRs. Three
 that carry most of the weight:
 
 - **Async memory extraction with a pre-built context package** — extraction runs fire-and-forget
   after a turn is persisted, then dual-writes an assembled package to Redis and Postgres. The read
   path on the next turn is a single cached fetch instead of a live assembly, which is what keeps
   conversational latency flat as memory grows.
-- **A behavioral-constraint pre-action gate** ([ADR-007](docs/architecture/decisions/ADR-007-behavioral-constraint-pre-action-gate.md))
+- **A behavioral-constraint pre-action gate** ([ADR-007](Docs/architecture/decisions/ADR-007-behavioral-constraint-pre-action-gate.md))
   — the model's proposed actions are checked against explicit constraints *before* execution, not
   corrected afterward.
-- **An approval-queue audit gate** ([ADR-009](docs/architecture/decisions/ADR-009-approval-queue-audit-gate.md))
+- **An approval-queue audit gate** ([ADR-009](Docs/architecture/decisions/ADR-009-approval-queue-audit-gate.md))
   — anything consequential lands in a queue with an audit trail rather than executing silently. An
   assistant with write access to your life needs a paper trail.
 
@@ -57,7 +69,6 @@ that carry most of the weight:
 | **Web** | Next.js 15 (App Router), React 19, TypeScript strict mode, Tailwind 4 |
 | **Data** | Supabase Postgres + Auth, row-level security on every table, 30 SQL-first migrations |
 | **AI** | Anthropic Claude with tool use |
-| **Cache** | Upstash Redis for the assembled context package |
 | **Desktop** | Tauri tray client (Windows-first) |
 
 **Scale:** 176 TypeScript source files in the web app, 55 test files, 30 migrations, 9 ADRs,
@@ -70,14 +81,14 @@ apps/web      Next.js application
 apps/tray     Tauri desktop tray client
 packages/     shared types
 supabase/     schema migrations, RLS policies
-docs/         architecture, ADRs, and per-wave implementation records
+Docs/         open work, architecture and ADRs; the per-wave records are in Docs/archive/
 ```
 
 ## Running it
 
 ```bash
 npm install
-cp .env.example .env.local     # fill in Supabase, Anthropic, and Upstash credentials
+cp .env.example .env.local     # fill in Supabase and Anthropic credentials
 npm run dev                    # web app
 npm run tray:dev               # desktop tray client
 ```
@@ -88,8 +99,8 @@ npm run lint
 npm run test
 ```
 
-Requires a Supabase project (apply `supabase/migrations` in order), an Anthropic API key, and an
-Upstash Redis instance. No credentials are committed; `.env.example` lists every variable needed.
+Requires a Supabase project (apply `supabase/migrations` in order) and an Anthropic API key. No
+credentials are committed; `.env.example` lists every variable needed.
 
 ## License
 

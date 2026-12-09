@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "project": {
+    "name": "coriven",
+    "code": "COR"
+  },
+  "workTracking": {
+    "backend": "github-issues",
+    "repo": "ltroylove/coriven"
+  },
+  "commands": {
+    "install": "npm ci",
+    "build": "npm run typecheck",
+    "lint": "npm run lint",
+    "test": "npm test",
+    "testRelease": null,
+    "testFiles": "npx vitest run {files}",
+    "start": "npm run dev:local"
+  },
+  "scopeGuard": {
+    "maxFiles": 20
+  }
+}

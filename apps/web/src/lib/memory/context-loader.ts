@@ -1,4 +1,4 @@
-import { readSentinelPackage, readSentinelPackageFromSupabase } from '@/lib/memory/sentinel'
+import { readSentinelPackageFromSupabase } from '@/lib/memory/sentinel'
 import { assembleContext } from '@/lib/memory/context'
 import type { SentinelPackage, EntityProfile, ConversationSummary, UserContext } from '@personal-assistant/types'
 
@@ -7,7 +7,7 @@ export interface MemoryContext {
   memories: Array<{ id: string; content: string; similarity: number }>
   summaries: ConversationSummary[]
   userContext: UserContext | null
-  source: 'upstash' | 'supabase' | 'inline'
+  source: 'supabase' | 'inline'
 }
 
 function timeout<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -18,7 +18,7 @@ function timeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer))
 }
 
-function packageToMemoryContext(pkg: SentinelPackage, source: 'upstash' | 'supabase'): MemoryContext {
+function packageToMemoryContext(pkg: SentinelPackage, source: 'supabase'): MemoryContext {
   return {
     entityProfiles: pkg.entity_profiles ?? [],
     memories: pkg.memories ?? [],
@@ -32,18 +32,7 @@ export async function loadMemoryContext(
   userId: string,
   queryText: string
 ): Promise<MemoryContext> {
-  // Tier 1: Upstash (~1ms)
-  try {
-    const pkg = await timeout(readSentinelPackage(userId), 2000)
-    if (pkg) {
-      console.info('[context-loader] Context source: upstash', { event: 'context_source', source: 'upstash', userId })
-      return packageToMemoryContext(pkg, 'upstash')
-    }
-  } catch {
-    // timeout or error — fall through
-  }
-
-  // Tier 2: Supabase (~10ms)
+  // Tier 1: sentinel_context (~10ms)
   try {
     const pkg = await timeout(readSentinelPackageFromSupabase(userId), 5000)
     if (pkg) {
@@ -54,7 +43,7 @@ export async function loadMemoryContext(
     // timeout or error — fall through
   }
 
-  // Tier 3: Inline assembly (~300ms)
+  // Tier 2: Inline assembly (~300ms)
   console.info('[context-loader] Context source: inline', { event: 'context_source', source: 'inline', userId })
   try {
     const assembled = await assembleContext(userId, queryText)

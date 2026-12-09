@@ -91,7 +91,7 @@ export function ConstraintForm({ onAdded, onAdd }: Props) {
 
       <div className="space-y-1">
         <label htmlFor="scope" className="text-xs text-gray-400">
-          Scope <span className="text-gray-600">— optional tag (e.g. "MealPrepForge"). Leave blank for global.</span>
+          Scope <span className="text-gray-600">— optional tag (e.g. &ldquo;MealPrepForge&rdquo;). Leave blank for global.</span>
         </label>
         <input
           id="scope"

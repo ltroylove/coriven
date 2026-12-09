@@ -1,10 +1,11 @@
 // THIN-SHELL CONSTRAINT (ADR-003, §13.2):
-// This app contains NO database client, NO Supabase data access, NO recurrence math,
-// NO "what's due" logic, and NO business rules. It only: shows a tray icon, manages
-// auth lifecycle (Wave 6.1.2), polls the backend for due reminders (Wave 6.2.1),
-// fires native Windows toasts, handles snooze/dismiss actions (Wave 6.2.2),
-// delivers the daily briefing notification (Wave 6.3.2), and alerts on pending
-// approvals (Wave 6.3.2). All durable logic lives in the backend API.
+// This app contains NO database client, NO recurrence math, NO "what's due" logic,
+// and NO business rules. It only: shows a tray icon, holds the operator's `cvn_`
+// token for the local service (ADR-017), polls it for due reminders, fires native
+// Windows toasts, handles snooze/dismiss actions, and starts and stops the local
+// service and worker processes (service.rs, B-1). All durable logic lives in
+// `apps/local`. The briefing, approval and pattern pollers (briefing.rs,
+// approvals.rs, patterns.rs) stay in the tree but are not started (A-3b).
 // Violations of this constraint are a review-gate failure.
 
 pub mod actions;
@@ -16,6 +17,7 @@ pub mod offline;
 pub mod patterns;
 pub mod poll;
 pub mod secure_store;
+pub mod service;
 
 use std::sync::{Arc, Mutex};
 
@@ -28,7 +30,7 @@ use tauri::{
 use tauri_plugin_opener::OpenerExt;
 
 // Re-export command functions so generate_handler! can reference them here in lib.rs.
-use auth::{auth_status, notify_restore_pending, notify_signed_in, notify_signed_out};
+use auth::{auth_status, forget_token, set_token};
 use secure_store::{secure_delete, secure_load, secure_store};
 
 /// Entry point called from main.rs.
@@ -60,27 +62,37 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         // Wave 6.1.2: secure-storage + auth commands exposed to the webview.
         // Wave 6.2.2: reminder_action command for the picker window.
-        // These are the ONLY paths through which the refresh token is stored or loaded.
+        // These are the ONLY paths through which the token is stored or loaded.
         .invoke_handler(tauri::generate_handler![
-            // Secure storage bridge (refresh token ↔ OS keychain)
+            // Secure storage bridge (the `cvn_` token ↔ OS keychain)
             secure_store,
             secure_load,
             secure_delete,
-            // Auth lifecycle (in-memory access token + status)
+            // Token state (in-memory token + status)
             auth_status,
-            notify_signed_in,
-            notify_signed_out,
-            notify_restore_pending,
+            set_token,
+            forget_token,
             // Wave 6.2.2: picker window action handler
             reminder_action,
             // Wave 6.2.2: open picker window for a reminder (deep link from toast click)
             open_reminder_picker,
-            // Close the sign-in/status window from JS.
+            // Close the token window from JS.
             close_window,
         ])
-        // Managed auth state — holds the in-memory access token (never persisted).
+        // Managed auth state — holds the in-memory token.
         .manage(auth::AuthState::new())
         .setup(|app| {
+            // Load the stored token so the poll loop runs after a restart without
+            // the window being opened (the tray has no window at startup).
+            match secure_store::secure_load() {
+                Ok(Some(token)) if !token.trim().is_empty() => {
+                    app.state::<auth::AuthState>().set_token(token.trim().to_string());
+                    eprintln!("[coriven-tray] auth: stored token loaded");
+                }
+                Ok(_) => eprintln!("[coriven-tray] auth: no stored token"),
+                Err(e) => eprintln!("[coriven-tray] auth: could not read the stored token: {}", e.message),
+            }
+
             // Wave 6.2.2: register action state (suppress store + snooze queue).
             app.manage(actions::ActionState::new(app.handle()));
 
@@ -92,16 +104,23 @@ pub fn run() {
 
             setup_tray(app.handle())?;
 
-            // Wave 6.2.1: start the background poll loop.
-            // The loop reads the API base URL from the environment (same source as
-            // `web_app_url()`) so local dev and production use consistent config.
-            let api_base_url = web_app_url();
-            let poll_state = Arc::new(Mutex::new(poll::PollState::new(api_base_url)));
+            // Wave 6.2.1: start the background poll loop, on the service the token
+            // was saved for: `CORIVEN_WEB_URL`, else the URL saved with the token,
+            // else the daily instance.
+            let api_base_url = auth::startup_base_url(
+                std::env::var("CORIVEN_WEB_URL").ok(),
+                auth::load_saved_base_url(&auth::saved_base_url_path(app.handle())),
+            );
+            let poll_state = Arc::new(Mutex::new(poll::PollState::new(api_base_url.clone())));
 
             // Share poll_state with the tray menu event handler for Snooze All.
             app.manage(SharedPollState(poll_state.clone()));
 
             poll::start_poll_loop(app.handle().clone(), poll_state);
+
+            // B-1: start the service and the worker unless one already answers on the
+            // poll's base URL; the "Service: …" item shows the status. Quit stops them.
+            start_service(app.handle(), api_base_url);
 
             Ok(())
         })
@@ -129,18 +148,53 @@ pub struct SharedPollState(pub Arc<Mutex<poll::PollState>>);
 /// These two operations are serialised by the Mutex, eliminating the race.
 pub struct SharedDedupeCache(pub Arc<Mutex<poll::DedupeCache>>);
 
-/// The Coriven web app base URL. Configurable for local dev vs production.
-/// Override by setting the CORIVEN_WEB_URL environment variable at runtime.
-/// Default: http://localhost:3000 (local development).
-///
-/// Production usage: set CORIVEN_WEB_URL=https://your-app.vercel.app in the
-/// process environment before launching, or supply via a config file in a later wave.
-const DEFAULT_WEB_URL: &str = "https://coriven.app";
+/// The processes the tray started (B-1), held for its lifetime so Quit can stop them.
+pub struct SharedServiceState(pub Arc<service::ServiceState>);
 
-/// Returns the configured web app URL. Reads CORIVEN_WEB_URL from the environment
-/// at runtime, falling back to the compiled-in default.
+/// The tray menu's disabled "Service: …" item, whose text follows the service status.
+struct ServiceMenuItem(MenuItem<tauri::Wry>);
+
+/// Run the service step (`service::start`) in the background: its health check may
+/// take up to two seconds, and the watch runs until a started process exits.
+/// `service.log` goes in the tray's own app-data folder, not Coriven's data folder.
+fn start_service(app: &AppHandle, base_url: String) {
+    let state = Arc::new(service::ServiceState::new());
+    app.manage(SharedServiceState(state.clone()));
+
+    let log_path = app
+        .path()
+        .app_data_dir()
+        .map(|dir| dir.join(service::LOG_FILE))
+        .unwrap_or_else(|_| std::env::temp_dir().join("coriven-tray-service.log"));
+
+    let item = app.try_state::<ServiceMenuItem>().map(|i| i.0.clone());
+    let on_status = move |status: service::ServiceStatus| {
+        if let Some(item) = &item {
+            if let Err(e) = item.set_text(status.label()) {
+                eprintln!("[coriven-tray] service: could not update the menu: {e}");
+            }
+        }
+    };
+
+    tokio::spawn(service::start(
+        state,
+        base_url,
+        service::config_path(),
+        log_path,
+        on_status,
+    ));
+}
+
+/// The local service's base URL: the daily instance, `apps/local`'s `next start` (ADR-017).
+/// `CORIVEN_WEB_URL` overrides it at launch; the webview's `apiBaseUrl` (from
+/// `dist/config.js`) replaces it when a token is set, and is saved with the token
+/// for the next launch (`auth::startup_base_url`).
+pub const DEFAULT_API_BASE_URL: &str = "http://127.0.0.1:3202";
+
+/// Returns the configured base URL. Reads CORIVEN_WEB_URL from the environment
+/// at runtime, falling back to `DEFAULT_API_BASE_URL`.
 fn web_app_url() -> String {
-    std::env::var("CORIVEN_WEB_URL").unwrap_or_else(|_| DEFAULT_WEB_URL.to_string())
+    std::env::var("CORIVEN_WEB_URL").unwrap_or_else(|_| DEFAULT_API_BASE_URL.to_string())
 }
 
 /// Open the Coriven web app in the user's default browser.
@@ -177,9 +231,18 @@ fn load_icon_from_png(png_bytes: &[u8]) -> Image<'static> {
 /// Build the system tray icon and menu, then attach event handlers.
 pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     // --- Build tray menu ---
+    // B-1: the service status, disabled; `start_service` sets its text as the status changes.
+    let service_item = MenuItem::with_id(
+        app,
+        "service_status",
+        service::ServiceStatus::Starting.label(),
+        false,
+        None::<&str>,
+    )?;
+    app.manage(ServiceMenuItem(service_item.clone()));
+
     let open_item = MenuItem::with_id(app, "open_app", "Open App", true, None::<&str>)?;
-    let sign_in_item = MenuItem::with_id(app, "sign_in", "Sign In…", true, None::<&str>)?;
-    let sign_out_item = MenuItem::with_id(app, "sign_out", "Sign Out", true, None::<&str>)?;
+    let token_item = MenuItem::with_id(app, "token", "Token\u{2026}", true, None::<&str>)?;
 
     // Wave 6.2.2: "Snooze All" label shows offline indicator when in cached-data mode.
     // The label is static at build time; runtime indication is via the eprintln log.
@@ -198,23 +261,6 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
         None::<&str>,
     )?;
 
-    // D-2 fix: reliable tray-menu paths for briefing and approval deep-links.
-    // These replace the toast-click path (not reachable in this plugin version).
-    let open_today_item = MenuItem::with_id(
-        app,
-        "open_today",
-        "Today's briefing",
-        true,
-        None::<&str>,
-    )?;
-    let open_approvals_item = MenuItem::with_id(
-        app,
-        "open_approvals",
-        "Pending approvals",
-        true,
-        None::<&str>,
-    )?;
-
     let autostart_item = MenuItem::with_id(
         app,
         "toggle_autostart",
@@ -227,21 +273,19 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(
         app,
         &[
+            &service_item,
             &open_item,
-            &sign_in_item,
-            &sign_out_item,
+            &token_item,
             &due_reminders_item,
-            &open_today_item,
-            &open_approvals_item,
             &snooze_item,
             &autostart_item,
             &quit_item,
         ],
     )?;
 
-    // Load the tray icon from the embedded PNG bytes compiled into the binary.
-    // Placeholder icon — replace with the final Coriven brand asset before release.
-    let icon = load_icon_from_png(include_bytes!("../icons/32x32.png"));
+    // Load the tray icon from the embedded PNG bytes compiled into the binary:
+    // icons/icon.png, the transparent tray mark drawn from icons/source/tray.svg.
+    let icon = load_icon_from_png(include_bytes!("../icons/icon.png"));
 
     // --- Build tray icon ---
     let _tray = TrayIconBuilder::with_id("coriven-tray")
@@ -253,27 +297,9 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             "open_app" => {
                 open_app(app);
             }
-            "sign_in" => {
-                // Open the built-in sign-in window.
-                open_sign_in_window(app);
-            }
-            "sign_out" => {
-                // Sign-out: the webview handles Supabase sign-out + secure_delete.
-                // Opening the window lets the user trigger sign-out from the UI.
-                open_sign_in_window(app);
-            }
-            "open_today" => {
-                // D-2 fix (reliable path): open the /today briefing page.
-                // Toast-click not available in tauri-plugin-notification v2.3.x;
-                // this tray-menu item is the primary path for the briefing deep-link.
-                let url = web_app_url();
-                crate::briefing::open_today_page(app, &url);
-            }
-            "open_approvals" => {
-                // D-2 fix (reliable path): open the /approvals page.
-                // Same rationale as open_today — toast-click is best-effort only.
-                let url = web_app_url();
-                crate::approvals::open_approvals_page(app, &url);
+            "token" => {
+                // Open the token window: paste a `cvn_` token, or forget it.
+                open_token_window(app);
             }
             "due_reminders" => {
                 // D-2 fix (primary path): open picker for the first currently-due
@@ -351,6 +377,10 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                 }
             }
             "quit" => {
+                // B-1: stop the service and worker the tray started, and only those.
+                if let Some(service) = app.try_state::<SharedServiceState>() {
+                    service.0.stop();
+                }
                 app.exit(0);
             }
             other => {
@@ -364,8 +394,8 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
-                // Left-click: open sign-in/status window.
-                open_sign_in_window(tray.app_handle());
+                // Left-click: open the token/status window.
+                open_token_window(tray.app_handle());
             }
         })
         .build(app)?;
@@ -373,9 +403,10 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Open (or focus) the sign-in/status window.
+/// Open (or focus) the token/status window.
 /// This is a WebviewWindow pointing at the bundled dist/index.html.
-fn open_sign_in_window(app: &AppHandle) {
+/// Its label stays "sign-in", which `close_window` and the capabilities use.
+fn open_token_window(app: &AppHandle) {
     use tauri::{WebviewUrl, WebviewWindowBuilder};
 
     // If the window already exists, bring it to front.
@@ -385,9 +416,9 @@ fn open_sign_in_window(app: &AppHandle) {
         return;
     }
 
-    // Create the sign-in window.
+    // Create the token window.
     match WebviewWindowBuilder::new(app, "sign-in", WebviewUrl::App("index.html".into()))
-        .title("Coriven — Sign In")
+        .title("Coriven — Token")
         .inner_size(400.0, 460.0)
         .resizable(false)
         .always_on_top(false)
@@ -395,10 +426,10 @@ fn open_sign_in_window(app: &AppHandle) {
         .build()
     {
         Ok(_) => {
-            eprintln!("[coriven-tray] Sign-in window opened");
+            eprintln!("[coriven-tray] Token window opened");
         }
         Err(e) => {
-            eprintln!("[coriven-tray] Failed to open sign-in window: {e}");
+            eprintln!("[coriven-tray] Failed to open token window: {e}");
         }
     }
 }
@@ -513,7 +544,7 @@ fn open_reminder_picker(
     }
 }
 
-/// Close the sign-in/status window from the webview JS.
+/// Close the token/status window from the webview JS.
 /// Safer than calling the Tauri JS window API directly (avoids permission edge-cases).
 #[tauri::command]
 fn close_window(app: AppHandle) {

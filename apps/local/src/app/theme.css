@@ -1,0 +1,37 @@
+@import "tailwindcss";
+@import "./design/fonts.css";
+@import "./design/coriven.css";
+@import "./design/components.css";
+
+/*
+ * apps/local wears the coriven design system (design/DESIGN.md), delivered into ./design and never
+ * edited here. coriven.css holds the primitives and the roles, light and dark, following the OS;
+ * components.css styles each component (shell, empty, skeleton, problem, button, …) from the roles.
+ *
+ * The utilities below each read one role: bg-surface (the page's ground), bg-panel, bg-surface-sunken,
+ * text-ink, text-muted, text-inverse, border-border, border-line-strong, border-line-field,
+ * ring-focus-ring, bg-accent, text-accent-text, rounded-sm, rounded-md, font-sans, font-voice and
+ * font-mono. `inline` makes each utility read the role variable itself, so the modes apply. The
+ * palette is cleared, so no palette utility such as bg-gray-800 exists. There is no state colour
+ * utility: a state is a word and a colour, shown through the state, row and problem components.
+ */
+@theme inline {
+  --color-*: initial;
+  --color-surface: var(--role-color-ground);
+  --color-panel: var(--role-color-surface);
+  --color-surface-sunken: var(--role-color-sunken);
+  --color-ink: var(--role-color-ink);
+  --color-muted: var(--role-color-ink-quiet);
+  --color-inverse: var(--role-color-on-action);
+  --color-border: var(--role-color-line);
+  --color-line-strong: var(--role-color-line-strong);
+  --color-line-field: var(--role-color-line-field);
+  --color-focus-ring: var(--role-color-focus);
+  --color-accent: var(--role-color-action);
+  --color-accent-text: var(--role-color-on-action);
+  --radius-sm: var(--role-radius-control);
+  --radius-md: var(--role-radius-panel);
+  --font-sans: var(--role-font-prose);
+  --font-voice: var(--role-font-voice);
+  --font-mono: var(--role-font-mono);
+}

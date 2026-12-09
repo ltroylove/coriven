@@ -42,7 +42,14 @@ export async function middleware(request: NextRequest) {
   const isTrayApiRoute = TRAY_API_ROUTES.some(r => pathname === r || pathname.startsWith(r + '/'))
   const hasBearerToken = request.headers.get('Authorization')?.startsWith('Bearer ') ?? false
 
+  // Agent routes (/api/agent/*) are token-only and are never redirected: without a valid
+  // Bearer token the route itself returns 401 JSON, never the sign-in page.
+  const isAgentApiRoute = pathname === '/api/agent' || pathname.startsWith('/api/agent/')
+
   if (!user && !isAuthRoute && !isApiAuthRoute && !isPublicPage) {
+    if (isAgentApiRoute) {
+      return supabaseResponse
+    }
     if (isTrayApiRoute && hasBearerToken) {
       // Let the route handler validate the token and return 401 if needed.
       return supabaseResponse

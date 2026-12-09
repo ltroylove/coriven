@@ -1,0 +1,23 @@
+{
+  "component": "tag",
+  "purpose": "A source: chat, claude-code, web, tray. A word, never a colour.",
+  "anatomy": [
+    "container"
+  ],
+  "variants": {},
+  "states": [
+    "rest"
+  ],
+  "tokensUsed": {
+    "container.padding-inline": "role.space.tight",
+    "container.border-radius": "role.radius.tag",
+    "container.background-color": "role.color.sunken",
+    "container.color": "role.color.ink-quiet",
+    "container.font-family": "role.font.prose",
+    "container.font-size": "role.text.label",
+    "container.font-weight": "role.weight.label"
+  },
+  "rules": [
+    "Every source looks the same (rule 4)."
+  ]
+}

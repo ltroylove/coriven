@@ -2,21 +2,11 @@ import { anthropic, EXTRACTION_MODEL } from '@/lib/anthropic'
 import { createServiceClient } from '@/lib/supabase/server'
 import { classifyAndWriteMemory } from '@/lib/memory/writer'
 import { assembleContext } from '@/lib/memory/context'
+import type { WriteSource } from '@/lib/source'
 import type { Json } from '@/types/supabase'
 import type { SentinelPackage } from '@personal-assistant/types'
 
-const SENTINEL_TTL_SECONDS = 86400
-const SENTINEL_KEY_PREFIX = 'sentinel:context:'
 const MIN_MESSAGE_LENGTH = 10
-
-// Lazy Upstash client — avoids breaking builds/tests when vars are absent
-async function getRedisClient() {
-  const url = process.env.UPSTASH_REDIS_REST_URL
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN
-  if (!url || !token) return null
-  const { Redis } = await import('@upstash/redis')
-  return new Redis({ url, token })
-}
 
 export type MessageRole = 'user' | 'assistant'
 
@@ -25,45 +15,96 @@ interface ExtractionResult {
   facts: string[]
 }
 
-// ── Main entry point (fire-and-forget) ──────────────────────────────────────
+/** What runSentinel saved, and a short entry for each thing that failed. */
+export interface SentinelResult {
+  entities: Array<{ name: string; type: string }>
+  facts: string[]
+  failed: string[]
+}
 
+// ── Main entry point ────────────────────────────────────────────────────────
+
+/**
+ * Extracts entities and facts from a message, saves them and rebuilds the context package.
+ * Never throws: every failure becomes a `failed` entry, which never holds the raw message.
+ * The chat engine ignores the result; POST /api/agent/tell returns it.
+ */
 export async function runSentinel(
   userId: string,
   messageText: string,
-  role: MessageRole
-): Promise<void> {
+  role: MessageRole,
+  source: WriteSource = 'chat'
+): Promise<SentinelResult> {
+  const result: SentinelResult = { entities: [], facts: [], failed: [] }
   try {
     // Step 1: Extract entities and facts via Haiku
-    const extracted = await extractFromMessage(messageText, role)
-
-    // Step 2: Persist entities
-    const supabase = createServiceClient()
-    for (const entity of extracted.entities) {
-      try {
-        await supabase.from('entity_profiles').upsert(
-          {
-            user_id: userId,
-            name: entity.name,
-            type: entity.type as never,
-            description: entity.description ?? null,
-          },
-          { onConflict: 'user_id,name', ignoreDuplicates: false }
-        )
-      } catch (err) {
-        console.warn('[sentinel] Entity upsert failed', { entity: entity.name, err })
-      }
+    const extraction = await extract(messageText, role)
+    if (!extraction.ok) {
+      result.failed.push('Extraction failed')
+      return result
     }
+    const extracted = extraction.value
 
-    // Step 3: Classify and write facts
-    for (const fact of extracted.facts) {
-      try {
-        await classifyAndWriteMemory(userId, fact)
-      } catch (err) {
-        console.warn('[sentinel] Fact write failed', { fact, err })
-      }
+    await saveEntities(userId, extracted.entities, result) // Step 2
+    await saveFacts(userId, extracted.facts, source, result) // Step 3
+    await rebuildPackage(userId, messageText, result) // Steps 4–5
+  } catch (err) {
+    console.error('[sentinel] Unhandled error', { userId, err })
+    result.failed.push('Unexpected error')
+  }
+  return result
+}
+
+// ── Steps, each recording into the result ───────────────────────────────────
+
+async function saveEntities(
+  userId: string,
+  entities: ExtractionResult['entities'],
+  result: SentinelResult
+): Promise<void> {
+  const supabase = createServiceClient()
+  for (const entity of entities) {
+    try {
+      const { error } = await supabase.from('entity_profiles').upsert(
+        {
+          user_id: userId,
+          name: entity.name,
+          type: entity.type as never,
+          description: entity.description ?? null,
+        },
+        { onConflict: 'user_id,name', ignoreDuplicates: false }
+      )
+      if (error) throw error
+      result.entities.push({ name: entity.name, type: entity.type })
+    } catch (err) {
+      console.warn('[sentinel] Entity upsert failed', { entity: entity.name, err })
+      result.failed.push(`Could not save entity "${entity.name}"`)
     }
+  }
+}
 
-    // Step 4: Assemble context package
+// A failed fact is named by its position, never its text, which can echo the message.
+// classifyAndWriteMemory throws when the database refuses a write, so a fact it resolves for is saved.
+async function saveFacts(
+  userId: string,
+  facts: string[],
+  source: WriteSource,
+  result: SentinelResult
+): Promise<void> {
+  for (const [i, fact] of facts.entries()) {
+    try {
+      await classifyAndWriteMemory(userId, fact, source)
+      result.facts.push(fact)
+    } catch (err) {
+      console.warn('[sentinel] Fact write failed', { err })
+      result.failed.push(`Could not save fact ${i + 1} of ${facts.length}`)
+    }
+  }
+}
+
+// Assembles the context package and writes it to sentinel_context, its only store.
+async function rebuildPackage(userId: string, messageText: string, result: SentinelResult): Promise<void> {
+  try {
     const assembled = await assembleContext(userId, messageText)
     const pkg = {
       entity_profiles: assembled.entityProfiles,
@@ -72,13 +113,12 @@ export async function runSentinel(
       user_context: assembled.userContext,
       built_at: new Date().toISOString(),
     }
-
-    // Step 5: Dual write — Upstash + Supabase
-    await writePackageToUpstash(userId, pkg)
-    await writePackageToSupabase(userId, pkg)
+    if (!(await writePackageToSupabase(userId, pkg))) {
+      result.failed.push('Could not write the context package')
+    }
   } catch (err) {
-    console.error('[sentinel] Unhandled error', { userId, err })
-    // Never rethrow
+    console.error('[sentinel] Context package failed', { userId, err })
+    result.failed.push('Could not assemble the context package')
   }
 }
 
@@ -88,8 +128,16 @@ export async function extractFromMessage(
   messageText: string,
   role: MessageRole
 ): Promise<ExtractionResult> {
+  const extraction = await extract(messageText, role)
+  return extraction.ok ? extraction.value : { entities: [], facts: [] }
+}
+
+type Extraction = { ok: true; value: ExtractionResult } | { ok: false }
+
+// Tells a failed extraction ({ ok: false }) from one that found nothing worth keeping.
+async function extract(messageText: string, role: MessageRole): Promise<Extraction> {
   if (messageText.trim().length < MIN_MESSAGE_LENGTH) {
-    return { entities: [], facts: [] }
+    return { ok: true, value: { entities: [], facts: [] } }
   }
 
   try {
@@ -110,60 +158,34 @@ Return ONLY valid JSON (no markdown, no explanation) matching:
       .map(b => b.text)
       .join('')
 
-    return JSON.parse(text) as ExtractionResult
+    return { ok: true, value: JSON.parse(text) as ExtractionResult }
   } catch (err) {
     console.warn('[sentinel] Extraction failed', { role, err })
-    return { entities: [], facts: [] }
+    return { ok: false }
   }
 }
 
-// ── Package writes ───────────────────────────────────────────────────────────
+// ── Package write ────────────────────────────────────────────────────────────
 
-async function writePackageToUpstash(userId: string, pkg: unknown): Promise<void> {
-  try {
-    const redis = await getRedisClient()
-    if (!redis) {
-      if (process.env.NODE_ENV === 'development') {
-        console.debug('[sentinel] Upstash not configured — skipping cache write')
-      }
-      return
-    }
-    await redis.set(`${SENTINEL_KEY_PREFIX}${userId}`, JSON.stringify(pkg), { ex: SENTINEL_TTL_SECONDS })
-  } catch (err) {
-    console.warn('[sentinel] Upstash write failed', { event: 'sentinel_upstash_write_fail', userId, err })
-  }
-}
-
-async function writePackageToSupabase(userId: string, pkg: unknown): Promise<void> {
+/** Writes the package; resolves to whether it was written. Never throws. */
+async function writePackageToSupabase(userId: string, pkg: unknown): Promise<boolean> {
   try {
     const supabase = createServiceClient()
-    await supabase.from('sentinel_context').upsert(
+    const { error } = await supabase.from('sentinel_context').upsert(
       { user_id: userId, package: pkg as Json, built_at: new Date().toISOString() },
       { onConflict: 'user_id' }
     )
+    if (error) throw error
+    return true
   } catch (err) {
     console.error('[sentinel] Supabase write failed', { event: 'sentinel_write_fail', userId, err })
+    return false
   }
 }
 
-// ── Package reads ────────────────────────────────────────────────────────────
+// ── Package read ─────────────────────────────────────────────────────────────
 
 const SENTINEL_PACKAGE_MAX_AGE_MS = 24 * 60 * 60 * 1000 // 24h
-
-export async function readSentinelPackage(userId: string): Promise<SentinelPackage | null> {
-  try {
-    const redis = await getRedisClient()
-    if (!redis) return null
-    const raw = await redis.get(`${SENTINEL_KEY_PREFIX}${userId}`)
-    if (!raw) return null
-    const pkg = typeof raw === 'string' ? JSON.parse(raw) : raw
-    if (!isValidPackage(pkg)) return null
-    return pkg as SentinelPackage
-  } catch (err) {
-    console.warn('[sentinel] Upstash read failed', { event: 'sentinel_read_upstash_fail', userId, err })
-    return null
-  }
-}
 
 export async function readSentinelPackageFromSupabase(userId: string): Promise<SentinelPackage | null> {
   try {

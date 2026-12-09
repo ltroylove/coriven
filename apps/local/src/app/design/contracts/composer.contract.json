@@ -1,0 +1,45 @@
+{
+  "component": "composer",
+  "purpose": "Where the person writes to Coriven: a text area, Send or Stop, and a hint.",
+  "anatomy": [
+    "container",
+    "row",
+    "input",
+    "hint"
+  ],
+  "variants": {},
+  "states": [
+    "rest",
+    "placeholder",
+    "focus-visible",
+    "disabled"
+  ],
+  "tokensUsed": {
+    "container.gap": "role.space.tight",
+    "container.padding-size": "role.space.panel",
+    "container.background-color": "role.color.surface",
+    "container.border-top-width": "role.width.line",
+    "container.border-top-color": "role.color.line",
+    "row.gap": "role.space.tight",
+    "input.min-block-size": "role.space.page",
+    "input.padding-block": "role.space.snug",
+    "input.padding-inline": "role.space.inline",
+    "input.background-color": "role.color.surface",
+    "input.border-width": "role.width.line",
+    "input.border-color": "role.color.line-field",
+    "input.border-radius": "role.radius.control",
+    "input.color": "role.color.ink",
+    "input.font-family": "role.font.prose",
+    "input.font-size": "role.text.body",
+    "input.color.placeholder": "role.color.ink-faint",
+    "input.outline-width.focus-visible": "role.width.focus",
+    "input.outline-color.focus-visible": "role.color.focus",
+    "input.background-color.disabled": "role.color.sunken",
+    "input.color.disabled": "role.color.ink-faint",
+    "hint.color": "role.color.ink-quiet",
+    "hint.font-size": "role.text.small"
+  },
+  "rules": [
+    "Send is the chat's one solid action (rule 8); while a reply streams it becomes Stop, and the hint says why the input is disabled (rule 13)."
+  ]
+}

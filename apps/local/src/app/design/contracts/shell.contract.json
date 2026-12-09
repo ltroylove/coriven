@@ -1,0 +1,25 @@
+{
+  "component": "shell",
+  "purpose": "The page itself: the ground, the ink and the prose voice, and the main column's reading width.",
+  "anatomy": [
+    "container",
+    "main"
+  ],
+  "variants": {},
+  "states": [
+    "rest"
+  ],
+  "tokensUsed": {
+    "container.background-color": "role.color.ground",
+    "container.color": "role.color.ink",
+    "container.font-family": "role.font.prose",
+    "container.font-size": "role.text.body",
+    "container.font-weight": "role.weight.body",
+    "main.max-inline-size": "role.width.measure",
+    "main.padding-inline": "role.space.section",
+    "main.padding-block-end": "role.space.section"
+  },
+  "rules": [
+    "The main column never grows past width.measure, so a line of the planner stays readable."
+  ]
+}

@@ -1,5 +1,7 @@
--- Enable pgvector
-CREATE EXTENSION IF NOT EXISTS vector;
+-- Enable pgvector, in the extensions schema where production has it (checked 2026-12-02).
+-- Later migrations name the type as extensions.vector; without WITH SCHEMA, a fresh database
+-- put it in public and those migrations failed. Production already had it, so this is a no-op there.
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;
 
 -- Enum
 CREATE TYPE entity_profile_type AS ENUM ('person', 'place', 'project', 'thing', 'resource');

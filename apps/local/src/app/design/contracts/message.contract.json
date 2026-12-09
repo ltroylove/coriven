@@ -1,0 +1,38 @@
+{
+  "component": "message",
+  "purpose": "A turn in the chat: the person's, or Coriven's.",
+  "anatomy": [
+    "container",
+    "text",
+    "meta"
+  ],
+  "variants": {
+    "speaker": [
+      "person",
+      "coriven"
+    ]
+  },
+  "states": [
+    "rest"
+  ],
+  "tokensUsed": {
+    "container.gap": "role.space.hair",
+    "container.color": "role.color.ink",
+    "container.padding-block.person": "role.space.snug",
+    "container.padding-inline.person": "role.space.inline",
+    "container.background-color.person": "role.color.sunken",
+    "container.border-radius.person": "role.radius.panel",
+    "container.font-family.person": "role.font.prose",
+    "container.font-size.person": "role.text.body",
+    "container.font-family.coriven": "role.font.voice",
+    "container.font-size.coriven": "role.text.voice",
+    "meta.gap": "role.space.tight",
+    "meta.color": "role.color.ink-quiet",
+    "meta.font-family": "role.font.prose",
+    "meta.font-size": "role.text.small"
+  },
+  "rules": [
+    "Coriven speaks in font.voice, the person in font.prose (rule 6).",
+    "Coriven's text is plain text with line breaks; nothing here renders markup from a reply."
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "component": "skeleton",
+  "purpose": "Loading: still lines where the content will be, and a hidden \"Loading\" label.",
+  "anatomy": [
+    "container",
+    "line",
+    "label"
+  ],
+  "variants": {},
+  "states": [
+    "rest"
+  ],
+  "tokensUsed": {
+    "container.gap": "role.space.snug",
+    "container.padding-size": "role.space.panel",
+    "line.block-size": "role.text.body",
+    "line.background-color": "role.color.sunken",
+    "line.border-radius": "role.radius.control"
+  },
+  "rules": [
+    "No shimmer: only working moves (rule 1)."
+  ]
+}

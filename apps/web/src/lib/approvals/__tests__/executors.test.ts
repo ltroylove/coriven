@@ -709,6 +709,47 @@ describe('executeApprovedAction (router)', () => {
 
     vi.unstubAllGlobals()
   })
+
+  it('AC7: an executed approved action is audited with source approval (S-2, issue #34)', async () => {
+    const { getProviderToken } = await import('@/lib/integrations/nango')
+    vi.mocked(getProviderToken).mockResolvedValue('gmail-tok')
+    const { clients } = makeRouterDbClient({ claimCount: 1 })
+    const { createServiceClient } = await import('@/lib/supabase/server')
+    vi.mocked(createServiceClient).mockImplementation(setupServiceClientSequence(clients))
+    const { writeAudit } = await import('@/lib/approvals/audit')
+    vi.mocked(writeAudit).mockClear()
+    vi.stubGlobal('fetch', makeFetchOk({ id: 'msg-src' }))
+
+    const { executeApprovedAction } = await import('../executors/router')
+    const result = await executeApprovedAction({ id: 'approval-1' }, ['approved'])
+
+    expect(result.ok).toBe(true)
+    expect(writeAudit).toHaveBeenCalledTimes(1)
+    expect(writeAudit).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'executed', source: 'approval' }),
+    )
+
+    vi.unstubAllGlobals()
+  })
+
+  it('AC7: an approved action the constraint gate blocks is audited with source approval (S-2, issue #34)', async () => {
+    const { loadConstraintsForUser } = await import('@/lib/chat/constraints/loader')
+    vi.mocked(loadConstraintsForUser).mockRejectedValueOnce(new Error('load failed'))
+    const { clients } = makeRouterDbClient({ claimCount: 1 })
+    const { createServiceClient } = await import('@/lib/supabase/server')
+    vi.mocked(createServiceClient).mockImplementation(setupServiceClientSequence(clients))
+    const { writeAudit } = await import('@/lib/approvals/audit')
+    vi.mocked(writeAudit).mockClear()
+
+    const { executeApprovedAction } = await import('../executors/router')
+    const result = await executeApprovedAction({ id: 'approval-1' }, ['approved'])
+
+    expect(result.errorCode).toBe('constraint_check_failed')
+    expect(writeAudit).toHaveBeenCalledTimes(1)
+    expect(writeAudit).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'failed', errorCode: 'constraint_check_failed', source: 'approval' }),
+    )
+  })
 })
 
 // ---------------------------------------------------------------------------

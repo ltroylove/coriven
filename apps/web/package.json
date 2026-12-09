@@ -3,24 +3,23 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbopack",
+    "dev": "next dev --turbopack -p 3201",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -p 3202",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.105.0",
+    "@google/genai": "^3.6.1",
     "@nangohq/frontend": "^0.70.9",
     "@nangohq/node": "^0.70.9",
     "@personal-assistant/types": "*",
     "@supabase/ssr": "^0.12.0",
     "@supabase/supabase-js": "^2.49.1",
-    "@upstash/redis": "^1.38.0",
     "lucide-react": "^1.21.0",
     "next": "^15.2.0",
-    "openai": "^6.45.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },

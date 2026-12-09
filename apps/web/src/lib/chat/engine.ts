@@ -2,12 +2,12 @@ import type Anthropic from '@anthropic-ai/sdk'
 import { anthropic, CHAT_MODEL_SMART } from '@/lib/anthropic'
 import { createServiceClient } from '@/lib/supabase/server'
 import { TOOL_REGISTRY } from '@/lib/chat/tools/registry'
-import { executeToolHandler } from '@/lib/chat/tools/handlers'
+import { runTool } from '@/lib/chat/tools/run-tool'
 import type { ChatMessage, TextBlock, ToolUseBlock, ToolResultBlock } from '@/components/chat/types'
 import { loadMemoryContext } from '@/lib/memory/context-loader'
 import type { MemoryContext } from '@/lib/memory/context-loader'
 import { runSentinel } from '@/lib/memory/sentinel'
-import { loadConstraintsForUser, evaluateConstraint } from '@/lib/chat/constraints'
+import { loadConstraintsForUser } from '@/lib/chat/constraints'
 import type { BehavioralConstraint } from '@personal-assistant/types'
 
 export type SSEEvent =
@@ -425,37 +425,21 @@ export async function runChatEngine({
       assistantToolCalls.push(block)
       send({ type: 'tool_use', id: block.id, name: block.name, input: block.input as Record<string, unknown> })
 
-      // Pre-action constraint gate (ADR-007) — evaluated before any handler executes
-      const gateResult = constraints.length > 0
-        ? evaluateConstraint(block.name, block.input as Record<string, unknown>, constraints)
-        : { matched: false as const }
+      // runTool applies the constraint gate (ADR-007) before the handler and audits write tools (ADR-009)
+      const result = await runTool({
+        userId,
+        name: block.name,
+        input: block.input as Record<string, unknown>,
+        source: 'chat',
+        constraints,
+      })
 
-      if (gateResult.matched && gateResult.isLocked) {
-        const violationMsg = `Action blocked by constraint: "${gateResult.constraint.rule}". Reason: "${gateResult.constraint.rationale}". This constraint is locked and cannot be overridden.`
-        console.log(JSON.stringify({ event: 'constraint_block', userId, toolName: block.name, matchedConstraintId: gateResult.constraint.id, isLocked: true }))
-        send({ type: 'tool_result', tool_use_id: block.id, content: violationMsg, is_error: true })
-        toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: violationMsg, is_error: true })
-        continue
-      }
-
-      // For unlocked matches: log the warning but still execute the handler.
-      // We prepend the warning to the tool result so the model sees it in a single tool_result.
-      if (gateResult.matched && !gateResult.isLocked) {
-        console.log(JSON.stringify({ event: 'constraint_warning', userId, toolName: block.name, matchedConstraintId: gateResult.constraint.id, isLocked: false }))
-      }
-
-      const result = await executeToolHandler(block.name, block.input as Record<string, unknown>, userId)
-
-      const resultContent = (gateResult.matched && !gateResult.isLocked)
-        ? `Note: this action may relate to a standing constraint: "${gateResult.constraint!.rule}". Reason: "${gateResult.constraint!.rationale}". Proceeding as the constraint is not locked.\n\n${result.content}`
-        : result.content
-
-      send({ type: 'tool_result', tool_use_id: block.id, content: resultContent, is_error: result.is_error })
+      send({ type: 'tool_result', tool_use_id: block.id, content: result.content, is_error: result.is_error })
 
       toolResults.push({
         type: 'tool_result',
         tool_use_id: block.id,
-        content: resultContent,
+        content: result.content,
         ...(result.is_error ? { is_error: result.is_error } : {}),
       })
     }
