@@ -89,8 +89,12 @@ const expectedSize = {
   'icons/icon.png': [32, 32],
 }
 
-describe('the icons tauri.conf.json names', () => {
-  const named = [...conf.bundle.icon, conf.app.trayIcon.iconPath]
+// The tray icon is built in src/lib.rs, not declared in tauri.conf.json: the PNGs it embeds.
+const lib = readFileSync(join(tauriDir, 'src', 'lib.rs'), 'utf8')
+const trayIcons = [...lib.matchAll(/include_bytes!\("\.\.\/(icons\/[^"]+\.png)"\)/g)].map((m) => m[1])
+
+describe('the icons tauri.conf.json and src/lib.rs name', () => {
+  const named = [...conf.bundle.icon, ...trayIcons]
 
   it('AC1: names the bundle icons and the tray icon', () => {
     expect(named).toEqual(
