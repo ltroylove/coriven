@@ -112,15 +112,25 @@ export function findClaude(deps?: LauncherDeps): string | null {
   return null
 }
 
-/** The refusal and the binary: the path to spawn and the child's environment, or the `ClaudeUnavailableError`. */
-function prepare(deps?: LauncherDeps) {
+/**
+ * The refusal and the binary, for every caller that starts Claude Code (the launcher here, and the
+ * chat's Agent SDK query): the full path of `claude` and the child's environment, a copy of the
+ * host's without `ANTHROPIC_API_KEY`. Throws a `ClaudeUnavailableError` while the key is non-empty
+ * or when no binary is found; its message never holds a value from the environment.
+ */
+export function prepareClaude(deps?: LauncherDeps): { file: string; env: Env } {
   const resolved = resolveDeps(deps)
   if (resolved.env.ANTHROPIC_API_KEY) throw new ClaudeUnavailableError('api-key-set')
   const file = findClaude(deps)
   if (!file) throw new ClaudeUnavailableError('not-installed')
   const env = { ...resolved.env }
   delete env.ANTHROPIC_API_KEY
-  return { file, env, spawn: resolved.spawn }
+  return { file, env }
+}
+
+/** `prepareClaude`, with the spawner the launcher's own calls use. */
+function prepare(deps?: LauncherDeps) {
+  return { ...prepareClaude(deps), spawn: resolveDeps(deps).spawn }
 }
 
 type ChildOutcome = { kind: 'exit'; code: number | null; stdout: string } | { kind: 'spawn-failed' } | { kind: 'timeout' }
