@@ -2,12 +2,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { withConfigFileEnv } from './config-env'
 import { IN_MEMORY, withServerDbEnv } from './db-env'
 
-/** The Sentinel's model and the embeddings, mocked: no network and no live AI. */
-const ai = vi.hoisted(() => ({ create: vi.fn() }))
+/**
+ * The launcher (its status check and one-shot call) and the embeddings, mocked: no `claude` is
+ * started, and no network. `ai.ts`'s `anthropic` is a spy the tell route must never reach.
+ */
+const launcher = vi.hoisted(() => ({ status: vi.fn(), oneShot: vi.fn(), anthropic: vi.fn() }))
+
+vi.mock('../claude', async importOriginal => ({
+  ...(await importOriginal<typeof import('../claude')>()),
+  claudeStatus: launcher.status,
+  claudeOneShot: launcher.oneShot,
+}))
 
 vi.mock('../ai', async importOriginal => ({
   ...(await importOriginal<typeof import('../ai')>()),
-  anthropic: () => ({ messages: { create: ai.create } }),
+  anthropic: launcher.anthropic,
 }))
 
 /** A made-up unit vector: the mocked query embedding, and the memory AC7 stores. */
@@ -18,13 +27,15 @@ vi.mock('../memory/embedding', () => ({ embedMemory: async () => null, embedQuer
 withServerDbEnv(() => IN_MEMORY)
 withConfigFileEnv('coriven-agent-routes-')
 
-/** Made-up keys: never real ones. */
-const ANTHROPIC = 'sk-ant-made-up-key'
+/** A made-up key: never a real one. */
 const GEMINI = 'gemini-made-up-key'
 
+/** No `anthropic_api_key` anywhere (`withConfigFileEnv` unsets the variable), Claude reachable and a Gemini key set. */
 beforeEach(() => {
-  ai.create.mockReset()
-  process.env.ANTHROPIC_API_KEY = ANTHROPIC
+  launcher.status.mockReset()
+  launcher.oneShot.mockReset()
+  launcher.anthropic.mockReset()
+  launcher.status.mockResolvedValue({ reachable: true, version: '2.1.284' })
   process.env.GEMINI_API_KEY = GEMINI
 })
 
@@ -142,19 +153,14 @@ describe('POST /api/agent/tools/[name]', () => {
 })
 
 describe('POST /api/agent/tell', () => {
-  /** The mocked Sentinel model extracts one entity and two facts. */
+  /** The mocked launcher's one-shot call extracts one entity and two facts. */
   function sentinelExtracts() {
-    ai.create.mockResolvedValue({
-      content: [
-        {
-          type: 'text',
-          text: JSON.stringify({
-            entities: [{ name: 'Sam', type: 'person', description: 'A made-up friend' }],
-            facts: ['Sam likes rock climbing', 'The plants need water on Fridays'],
-          }),
-        },
-      ],
-    })
+    launcher.oneShot.mockResolvedValue(
+      JSON.stringify({
+        entities: [{ name: 'Sam', type: 'person', description: 'A made-up friend' }],
+        facts: ['Sam likes rock climbing', 'The plants need water on Fridays'],
+      }),
+    )
   }
 
   it('AC5: with a token and { text } it returns what the mocked Sentinel saved as { entities, facts, failed }', async () => {
@@ -184,28 +190,52 @@ describe('POST /api/agent/tell', () => {
     ])
   })
 
-  it('AC5: with no anthropic_api_key, or no gemini_api_key, it returns 503 naming that key and no key value', async () => {
+  it('AC8: with no anthropic_api_key, Claude reachable and a Gemini key set, it returns 200 with { entities, facts, failed }', async () => {
+    const { token, tell } = await server()
+    sentinelExtracts()
+    expect(process.env.ANTHROPIC_API_KEY).toBeUndefined()
+
+    const res = await tell.POST(post('/api/agent/tell', JSON.stringify({ text: 'Sam likes rock climbing. The plants need water on Fridays.' }), token))
+
+    expect(res.status).toBe(200)
+    expect(Object.keys(await res.json()).sort()).toEqual(['entities', 'facts', 'failed'])
+    expect(launcher.status).toHaveBeenCalledTimes(1)
+    expect(launcher.oneShot).toHaveBeenCalledTimes(1)
+    expect(launcher.anthropic).not.toHaveBeenCalled()
+  })
+
+  it('AC8: when the status check fails, for each of the three reasons, it returns 503 with the error message and runs no Sentinel', async () => {
     const { db, token, tell } = await server()
+    const { ClaudeUnavailableError } = await import('../claude')
     sentinelExtracts()
     const body = JSON.stringify({ text: 'Sam likes rock climbing very much.' })
 
-    for (const [missing, other, otherValue] of [
-      ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', GEMINI],
-      ['GEMINI_API_KEY', 'ANTHROPIC_API_KEY', ANTHROPIC],
-    ] as const) {
-      process.env[missing] = ''
-      process.env[other] = otherValue
+    for (const reason of ['api-key-set', 'not-installed', 'not-logged-in'] as const) {
+      const err = new ClaudeUnavailableError(reason)
+      launcher.status.mockRejectedValueOnce(err)
 
       const res = await tell.POST(post('/api/agent/tell', body, token))
 
-      expect(res.status, missing).toBe(503)
-      const raw = await res.text()
-      expect(JSON.parse(raw).error).toContain(missing.toLowerCase())
-      expect(JSON.parse(raw).error).toContain('config.json')
-      expect(raw).not.toContain(ANTHROPIC)
-      expect(raw).not.toContain(GEMINI)
+      expect(res.status, reason).toBe(503)
+      expect(await res.json()).toEqual({ error: err.message })
     }
-    expect(ai.create).not.toHaveBeenCalled()
+    expect(launcher.oneShot).not.toHaveBeenCalled()
+    expect(db.prepare('SELECT count(*) AS n FROM memories').get()).toEqual({ n: 0 })
+  })
+
+  it('AC8: with no gemini_api_key it returns 503 naming gemini_api_key and no key value', async () => {
+    const { db, token, tell } = await server()
+    sentinelExtracts()
+    process.env.GEMINI_API_KEY = ''
+
+    const res = await tell.POST(post('/api/agent/tell', JSON.stringify({ text: 'Sam likes rock climbing very much.' }), token))
+
+    expect(res.status).toBe(503)
+    const raw = await res.text()
+    expect(JSON.parse(raw).error).toContain('gemini_api_key')
+    expect(JSON.parse(raw).error).toContain('config.json')
+    expect(raw).not.toContain(GEMINI)
+    expect(launcher.oneShot).not.toHaveBeenCalled()
     expect(db.prepare('SELECT count(*) AS n FROM memories').get()).toEqual({ n: 0 })
   })
 
