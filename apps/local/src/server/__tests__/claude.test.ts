@@ -26,6 +26,8 @@ const config = withConfigFileEnv('coriven-claude-')
 /** What a fake child does once spawned: its stdout, its exit code, or nothing at all (hangs). */
 interface Answer {
   stdout?: string
+  /** stdout as raw chunks, each written on its own tick, so a character can be split across two. */
+  chunks?: Buffer[]
   code?: number
   hang?: boolean
   error?: NodeJS.ErrnoException
@@ -58,10 +60,18 @@ function fakeChild(answer: Answer): FakeChild {
       return
     }
     if (answer.hang) return
-    if (answer.stdout) child.stdout.write(answer.stdout)
-    child.stdout.end()
-    child.stderr.end()
-    setImmediate(() => child.emit('close', answer.code ?? 0, null))
+    const chunks = answer.chunks ?? (answer.stdout ? [Buffer.from(answer.stdout)] : [])
+    const writeNext = (i: number) => {
+      if (i < chunks.length) {
+        child.stdout.write(chunks[i])
+        setImmediate(() => writeNext(i + 1))
+        return
+      }
+      child.stdout.end()
+      child.stderr.end()
+      setImmediate(() => child.emit('close', answer.code ?? 0, null))
+    }
+    writeNext(0)
   })
   return child
 }
@@ -262,6 +272,15 @@ describe('the one-shot call (AC5)', () => {
     expect(args.slice(args.indexOf('--tools'), args.indexOf('--tools') + 2)).toEqual(['--tools', ''])
     expect(args).not.toContain('A made-up message')
     expect(children[0].stdin.received).toBe('A made-up message')
+  })
+
+  it('AC5: the result text keeps a character whose bytes arrive in two chunks', async () => {
+    binary(pathA, 'claude.exe')
+    const bytes = Buffer.from(RESULT_JSON('Zoë'))
+    const split = bytes.indexOf(0xc3) + 1
+    const { spawn } = spawner({ '-p': { chunks: [bytes.subarray(0, split), bytes.subarray(split)] } })
+
+    await expect(claudeOneShot({ system: 'S', message: 'M' }, deps(spawn))).resolves.toBe('Zoë')
   })
 
   it('AC5: --model is the models.sentinel override when config.json sets one', async () => {

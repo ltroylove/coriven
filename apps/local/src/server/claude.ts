@@ -63,7 +63,8 @@ export interface SpawnOptions {
   windowsHide: true
   env: Env
   cwd: string
-  stdio: ['pipe', 'pipe', 'pipe']
+  /** stderr is never read, so it is not piped: a full pipe would stall the child until the timeout. */
+  stdio: ['pipe', 'pipe', 'ignore']
 }
 
 export type Spawner = (file: string, args: readonly string[], options: SpawnOptions) => LauncherChild
@@ -142,7 +143,7 @@ function runChild(
 
     let child: LauncherChild
     try {
-      child = spawn(file, args, { shell: false, windowsHide: true, env, cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] })
+      child = spawn(file, args, { shell: false, windowsHide: true, env, cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'ignore'] })
     } catch {
       resolve({ kind: 'spawn-failed' })
       return
@@ -157,7 +158,9 @@ function runChild(
       settle({ kind: 'timeout' })
     }, timeoutMs)
 
+    // Decoded as one stream, so a character split across two chunks stays whole.
     let stdout = ''
+    child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: Buffer | string) => {
       stdout += chunk.toString()
     })
