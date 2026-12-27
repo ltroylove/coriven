@@ -37,9 +37,12 @@ const PREFIX = 'mcp__coriven__'
 
 export const say = (...texts: string[]): Turn => ({ texts, calls: [] })
 
-export const call = (id: string, name: string, input: Record<string, unknown>): Turn => ({
+export const call = (id: string, name: string, input: Record<string, unknown>): Turn => calls([id, name, input])
+
+/** One turn making several tool calls; the stub yields each result as its own `user` message, as the SDK does. */
+export const calls = (...made: [id: string, name: string, input: Record<string, unknown>][]): Turn => ({
   texts: [],
-  calls: [{ id, name: `${PREFIX}${name}`, input }],
+  calls: made.map(([id, name, input]) => ({ id, name: `${PREFIX}${name}`, input })),
 })
 
 /** A failed result in place of a turn: the SDK's `error_during_execution`, or a success with `is_error`. */

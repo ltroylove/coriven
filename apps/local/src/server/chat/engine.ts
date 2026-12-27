@@ -94,6 +94,117 @@ function promptFor(earlier: Anthropic.MessageParam[], userText: string): string 
   return `The conversation so far, oldest first:\n\n<conversation>\n${transcript(earlier)}\n</conversation>\n\nThe user's new message:\n\n${userText}`
 }
 
+type SdkMessage = Query extends AsyncGenerator<infer M> ? M : never
+type AssistantBlocks = Extract<SdkMessage, { type: 'assistant' }>['message']['content']
+type ToolCall = { id: string; name: string; input: Record<string, unknown> }
+
+/**
+ * Stores the replies and tool results of one query as Anthropic message rows. The SDK sends an
+ * assistant reply as one frame per block, sharing the message id, and a turn's tool results as one
+ * `user` message each; a reply's blocks are joined into one `assistant` row and its results into
+ * one `user` row, since `store.ts`'s `wellFormed` keeps a `tool_use` only when the next row answers
+ * it. At most one of the two is held at a time: each is stored when the other starts.
+ */
+class Recorder {
+  private reply: { id: string; content: Anthropic.ContentBlockParam[] } | null = null
+  private results: Anthropic.ToolResultBlockParam[] = []
+  /** Tool calls yielded with no result yet. */
+  private readonly unanswered = new Set<string>()
+
+  constructor(private readonly db: Database.Database) {}
+
+  /** Takes an assistant frame; returns the tool calls it makes. */
+  assistant(id: string, blocks: AssistantBlocks): ToolCall[] {
+    if (this.reply && this.reply.id !== id) this.storeReply()
+    this.storeResults()
+    this.reply ??= { id, content: [] }
+    const calls: ToolCall[] = []
+    for (const block of blocks) {
+      if (block.type === 'text') this.reply.content.push({ type: 'text', text: block.text })
+      else if (block.type === 'tool_use') {
+        const call = { id: block.id, name: bareToolName(block.name), input: (block.input ?? {}) as Record<string, unknown> }
+        this.reply.content.push({ type: 'tool_use', ...call })
+        calls.push(call)
+        this.unanswered.add(call.id)
+      }
+    }
+    return calls
+  }
+
+  /** Takes a `user` message's tool results; returns them as stored. */
+  toolResults(content: readonly Anthropic.ContentBlockParam[]): Anthropic.ToolResultBlockParam[] {
+    const results: Anthropic.ToolResultBlockParam[] = []
+    for (const block of content) {
+      if (block.type !== 'tool_result') continue
+      results.push({
+        type: 'tool_result',
+        tool_use_id: block.tool_use_id,
+        content: resultText(block.content),
+        ...(block.is_error === true ? { is_error: true } : {}),
+      })
+      this.unanswered.delete(block.tool_use_id)
+    }
+    if (results.length > 0) {
+      this.storeReply()
+      this.results.push(...results)
+    }
+    return results
+  }
+
+  /** Stores what is held; with `interrupted`, a call left unanswered gets `INTERRUPTED_RESULT`. */
+  flush(interrupted = false): void {
+    this.storeReply()
+    if (interrupted) {
+      for (const id of this.unanswered) this.results.push({ type: 'tool_result', tool_use_id: id, content: INTERRUPTED_RESULT, is_error: true })
+      this.unanswered.clear()
+    }
+    this.storeResults()
+  }
+
+  private storeReply(): void {
+    if (this.reply && this.reply.content.length > 0) appendMessage(this.db, 'assistant', this.reply.content)
+    this.reply = null
+  }
+
+  private storeResults(): void {
+    if (this.results.length > 0) appendMessage(this.db, 'user', this.results)
+    this.results = []
+  }
+}
+
+/** The event a query's `result` message ends the chat with, starting the Sentinel when it answered. */
+function resultEvent(message: Extract<SdkMessage, { type: 'result' }>, userText: string): ChatEvent {
+  if (message.subtype === 'success' && !message.is_error) {
+    startSentinel(userText)
+    return { type: 'done' }
+  }
+  if (message.subtype === 'error_max_turns') {
+    startSentinel(userText)
+    return { type: 'error', message: `Stopped after ${MAX_TURNS} model turns: the model was still asking for tools.` }
+  }
+  const detail = message.subtype === 'success' ? message.result : message.errors.join('; ')
+  logError(`${message.subtype}: ${detail}`)
+  return { type: 'error', message: detail ? `Claude Code reported an error: ${detail}` : 'Claude Code reported an error.' }
+}
+
+/** The events one SDK message becomes, recording its replies and tool results. Subagent frames are skipped. */
+function* eventsFor(message: SdkMessage, recorder: Recorder): Generator<ChatEvent> {
+  if (message.type === 'stream_event') {
+    const { event } = message
+    if (message.parent_tool_use_id === null && event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+      yield { type: 'text_delta', delta: event.delta.text }
+    }
+  } else if (message.type === 'assistant') {
+    if (message.parent_tool_use_id !== null) return
+    for (const call of recorder.assistant(message.message.id, message.message.content)) yield { type: 'tool_use', ...call }
+  } else if (message.type === 'user') {
+    if (message.parent_tool_use_id !== null || !Array.isArray(message.message.content)) return
+    for (const r of recorder.toolResults(message.message.content)) {
+      yield { type: 'tool_result', tool_use_id: r.tool_use_id, content: r.content as string, is_error: r.is_error === true }
+    }
+  }
+}
+
 /**
  * Runs one message of the chat: stores it, runs one SDK query with the history, stores the replies
  * and tool results, and yields the events the screen shows. It never throws: a failure is an
@@ -109,22 +220,14 @@ export async function* runChat(userText: string, now: () => Date = () => new Dat
   const { model, file, env } = opened
 
   const abortController = new AbortController()
-  let db: Database.Database | undefined
+  let recorder: Recorder | undefined
   let finished = false
-  /** The assistant reply being received: the SDK sends one frame per block, sharing the message id. */
-  let pending: { id: string; content: Anthropic.ContentBlockParam[] } | null = null
-  /** Tool calls yielded and stored with no result yet. */
-  const unanswered = new Set<string>()
-
-  const flush = () => {
-    if (db && pending && pending.content.length > 0) appendMessage(db, 'assistant', pending.content)
-    pending = null
-  }
 
   try {
-    db = await getDb()
+    const db = await getDb()
     const earlier = loadHistory(db)
     appendMessage(db, 'user', [{ type: 'text', text: userText }])
+    recorder = new Recorder(db)
 
     const q: Query = query({
       prompt: promptFor(earlier, userText),
@@ -151,65 +254,13 @@ export async function* runChat(userText: string, now: () => Date = () => new Dat
     })
 
     for await (const message of q) {
-      if (message.type === 'stream_event') {
-        const { event } = message
-        if (message.parent_tool_use_id === null && event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-          yield { type: 'text_delta', delta: event.delta.text }
-        }
-      } else if (message.type === 'assistant') {
-        if (message.parent_tool_use_id !== null) continue
-        if (pending && pending.id !== message.message.id) flush()
-        pending ??= { id: message.message.id, content: [] }
-        const calls: { id: string; name: string; input: Record<string, unknown> }[] = []
-        for (const block of message.message.content) {
-          if (block.type === 'text') pending.content.push({ type: 'text', text: block.text })
-          else if (block.type === 'tool_use') {
-            const call = { id: block.id, name: bareToolName(block.name), input: (block.input ?? {}) as Record<string, unknown> }
-            pending.content.push({ type: 'tool_use', ...call })
-            calls.push(call)
-          }
-        }
-        for (const call of calls) {
-          unanswered.add(call.id)
-          yield { type: 'tool_use', ...call }
-        }
-      } else if (message.type === 'user') {
-        if (message.parent_tool_use_id !== null || !Array.isArray(message.message.content)) continue
-        const results: Anthropic.ToolResultBlockParam[] = []
-        for (const block of message.message.content) {
-          if (block.type !== 'tool_result') continue
-          results.push({
-            type: 'tool_result',
-            tool_use_id: block.tool_use_id,
-            content: resultText(block.content),
-            ...(block.is_error === true ? { is_error: true } : {}),
-          })
-        }
-        if (results.length === 0) continue
-        flush()
-        appendMessage(db, 'user', results)
-        for (const r of results) {
-          unanswered.delete(r.tool_use_id)
-          yield { type: 'tool_result', tool_use_id: r.tool_use_id, content: r.content as string, is_error: r.is_error === true }
-        }
-      } else if (message.type === 'result') {
-        flush()
+      if (message.type === 'result') {
         finished = true
-        if (message.subtype === 'success' && !message.is_error) {
-          startSentinel(userText)
-          yield { type: 'done' }
-          return
-        }
-        if (message.subtype === 'error_max_turns') {
-          startSentinel(userText)
-          yield { type: 'error', message: `Stopped after ${MAX_TURNS} model turns: the model was still asking for tools.` }
-          return
-        }
-        const detail = message.subtype === 'success' ? message.result : message.errors.join('; ')
-        logError(`${message.subtype}: ${detail}`)
-        yield { type: 'error', message: detail ? `Claude Code reported an error: ${detail}` : 'Claude Code reported an error.' }
+        recorder.flush(true)
+        yield resultEvent(message, userText)
         return
       }
+      yield* eventsFor(message, recorder)
     }
 
     finished = true
@@ -222,14 +273,7 @@ export async function* runChat(userText: string, now: () => Date = () => new Dat
   } finally {
     if (!finished) abortController.abort()
     try {
-      flush()
-      if (db && unanswered.size > 0) {
-        appendMessage(
-          db,
-          'user',
-          [...unanswered].map(id => ({ type: 'tool_result' as const, tool_use_id: id, content: INTERRUPTED_RESULT, is_error: true })),
-        )
-      }
+      recorder?.flush(true)
     } catch (err) {
       logError(err instanceof Error ? err.message : String(err))
     }

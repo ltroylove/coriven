@@ -1,7 +1,7 @@
 import os from 'node:os'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { call, failWith, fakeModel, played, say, withFakeClaude, type QueryRequest } from './chat-model'
+import { call, calls, failWith, fakeModel, played, say, withFakeClaude, type QueryRequest } from './chat-model'
 import { IN_MEMORY, withServerDbEnv } from './db-env'
 
 /**
@@ -60,6 +60,13 @@ const stored = () =>
     role: r.role,
     content: JSON.parse(r.content),
   }))
+
+/** The one event of a chat that failed before its query: asserts it is a lone `error` and returns it. */
+function onlyError(events: unknown[]): { type: 'error'; message: string } {
+  expect(events).toHaveLength(1)
+  expect(events[0]).toMatchObject({ type: 'error', message: expect.any(String) })
+  return events[0] as { type: 'error'; message: string }
+}
 
 describe('runChat', () => {
   it('AC1: a text-only reply streams text_delta events then done, and stores the user row and the assistant row', async () => {
@@ -246,22 +253,42 @@ describe('runChat', () => {
     expect(mock.requests[0].prompt).toContain(engine.INTERRUPTED_RESULT)
   })
 
-  it('a reply with no content is not stored', async () => {
+  it('a reply with no content is not stored, and the next history holds no empty message', async () => {
     modelReplies(say())
-
     expect(await collect('Hello')).toEqual([{ type: 'done' }])
     expect(stored()).toEqual([{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }])
+
+    modelReplies(say('Hi'))
+    mock.requests.length = 0
+    await collect('Are you there?')
+
+    const { loadHistory } = await import('../chat/store')
+    expect(loadHistory(db).slice(0, 1)).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'Hello' }, { type: 'text', text: 'Are you there?' }] },
+    ])
+    expect(mock.requests[0].prompt).toContain('User: Hello')
+    expect(mock.requests[0].prompt).not.toContain('Coriven:')
+  })
+
+  it('a turn of several tool calls, whose results arrive one message each, stores them as one row, so the next history keeps every call', async () => {
+    modelReplies(calls(['tu_a', 'create_task', { title: 'Buy birdseed' }], ['tu_b', 'create_task', { title: 'Fix the gate' }]), say('Added both.'))
+
+    expect((await collect('Add two tasks')).at(-1)).toEqual({ type: 'done' })
+
+    const rows = stored()
+    expect(rows.map(r => r.role)).toEqual(['user', 'assistant', 'user', 'assistant'])
+    expect(rows[2].content.map((b: { tool_use_id: string }) => b.tool_use_id)).toEqual(['tu_a', 'tu_b'])
+
+    const { loadHistory } = await import('../chat/store')
+    const toolUses = loadHistory(db).flatMap(m => (Array.isArray(m.content) ? m.content : [])).filter(b => b.type === 'tool_use')
+    expect(toolUses.map(b => (b as { id: string }).id)).toEqual(['tu_a', 'tu_b'])
   })
 
   it('AC9: while ANTHROPIC_API_KEY is non-empty, runChat yields one error with the subscription message and never calls query', async () => {
     process.env.ANTHROPIC_API_KEY = 'sk-made-up-key'
     modelReplies(say('Hi'))
 
-    const events = await collect('Hello there')
-
-    expect(events).toHaveLength(1)
-    const event = events[0] as { type: string; message: string }
-    expect(event.type).toBe('error')
+    const event = onlyError(await collect('Hello there'))
     expect(event.message).toContain('ANTHROPIC_API_KEY')
     expect(event.message).toContain('subscription')
     expect(event.message).not.toContain('sk-made-up-key')
@@ -273,11 +300,7 @@ describe('runChat', () => {
     claude.removeBinary()
     modelReplies(say('Hi'))
 
-    const events = await collect('Hello there')
-
-    expect(events).toHaveLength(1)
-    const event = events[0] as { type: string; message: string }
-    expect(event.type).toBe('error')
+    const event = onlyError(await collect('Hello there'))
     expect(event.message).toContain('Claude Code was not found')
     expect(event.message).not.toContain(process.env.PATH!)
     expect(event.message).not.toContain(os.homedir())
