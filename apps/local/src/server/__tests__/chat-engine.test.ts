@@ -105,6 +105,7 @@ describe('runChat', () => {
     expect(options.strictMcpConfig).toBe(true)
     expect(options.settingSources).toEqual([])
     expect(options.settings).toEqual({ disableAllHooks: true })
+    expect(options.settingsDelivery).toBe('argv')
     expect(options.persistSession).toBe(false)
     expect(options.cwd).toBe(os.tmpdir())
     expect(options.includePartialMessages).toBe(true)

@@ -10,8 +10,9 @@ import { TOOLS } from '../tools'
  *
  * The SDK's `tool()` takes a zod shape, not JSON Schema. Each property of the definition's
  * `input_schema` becomes an optional `z.any()` carrying the property's JSON Schema as metadata: the
- * model sees the definition's schema, and each property's value reaches `runTool` unchanged, which
- * validates it as it does for every other caller. A key the schema doesn't name is dropped.
+ * model sees each property's schema (but no `required` list), and each property's value reaches
+ * `runTool` unchanged, which validates it as it does for every other caller, a missing field
+ * included. A key the schema doesn't name is dropped.
  */
 
 /** The server's name: the SDK shows its tools to the model as `mcp__coriven__<tool>`. */

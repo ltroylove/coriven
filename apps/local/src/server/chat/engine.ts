@@ -141,6 +141,8 @@ export async function* runChat(userText: string, now: () => Date = () => new Dat
         strictMcpConfig: true,
         settingSources: [],
         settings: { disableAllHooks: true },
+        // On the command line, which any Claude Code version reads; the settings hold no secret.
+        settingsDelivery: 'argv',
         persistSession: false,
         maxTurns: MAX_TURNS,
         includePartialMessages: true,
