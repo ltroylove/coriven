@@ -4,18 +4,13 @@ import { IN_MEMORY, withServerDbEnv } from './db-env'
 
 /**
  * The launcher's one-shot call and `embedding.ts`, mocked: no `claude` is started, and no network.
- * `ai.ts`'s `anthropic` is a spy that AC7 holds to never being called.
+ * `ai.ts` is not mocked: it has no Anthropic client to reach (issue 117 AC11).
  */
-const mock = vi.hoisted(() => ({ oneShot: vi.fn(), anthropic: vi.fn(), embed: vi.fn() }))
+const mock = vi.hoisted(() => ({ oneShot: vi.fn(), embed: vi.fn() }))
 
 vi.mock('../claude', async importOriginal => ({
   ...(await importOriginal<typeof import('../claude')>()),
   claudeOneShot: mock.oneShot,
-}))
-
-vi.mock('../ai', async importOriginal => ({
-  ...(await importOriginal<typeof import('../ai')>()),
-  anthropic: mock.anthropic,
 }))
 
 vi.mock('../memory/embedding', () => ({ embedMemory: mock.embed }))
@@ -40,7 +35,6 @@ const TWO_AND_TWO = JSON.stringify({
 
 beforeEach(async () => {
   mock.oneShot.mockReset()
-  mock.anthropic.mockReset()
   mock.embed.mockReset()
   // No vectors: every fact is added, so the writer's choice doesn't depend on the test.
   mock.embed.mockResolvedValue(null)
@@ -75,10 +69,9 @@ describe('runSentinel (AC3)', () => {
     const req = mock.oneShot.mock.calls[0][0]
     expect(req.system).toContain('Return ONLY valid JSON')
     expect(req.message).toContain('Extract from this user message:')
-    expect(mock.anthropic).not.toHaveBeenCalled()
   })
 
-  it('AC7: the extraction comes through the launcher, and is saved as before, without calling anthropic()', async () => {
+  it('AC7, issue 117 AC11: the extraction comes through the launcher, and is saved as before, with no anthropic in ../ai', async () => {
     modelSays(TWO_AND_TWO)
 
     const result = await sentinel.runSentinel('Sam likes rock climbing and goes to Granite Gym.', 'user', 'laptop')
@@ -86,7 +79,6 @@ describe('runSentinel (AC3)', () => {
     expect(result.facts).toEqual(['Sam likes rock climbing', 'Sam climbs at Granite Gym on Tuesdays'])
     expect(result.failed).toEqual([])
     expect(mock.oneShot).toHaveBeenCalledTimes(1)
-    expect(mock.anthropic).not.toHaveBeenCalled()
   })
 
   it('AC7: when the launcher rejects (unavailable or a failed call), runSentinel returns failed: [extraction] without throwing', async () => {
@@ -99,7 +91,6 @@ describe('runSentinel (AC3)', () => {
 
       expect(result).toEqual({ entities: [], facts: [], failed: ['extraction'] })
     }
-    expect(mock.anthropic).not.toHaveBeenCalled()
     expect(db.prepare('SELECT count(*) AS n FROM memories').get()).toEqual({ n: 0 })
   })
 

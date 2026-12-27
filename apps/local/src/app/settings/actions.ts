@@ -14,11 +14,12 @@ import { checkOrigin } from '../../server/guards'
  * back as a message, never a throw, and the message never holds the value.
  */
 
-export type KeyName = 'anthropic_api_key' | 'gemini_api_key'
+/** Only the Gemini key: Claude runs on the Claude Code login, so there is no Anthropic key to save. */
+export type KeyName = 'gemini_api_key'
 
 export type SaveKeyResult = { ok: true } | { ok: false; message: string }
 
-const KEY_NAMES: readonly KeyName[] = ['anthropic_api_key', 'gemini_api_key']
+const KEY_NAMES: readonly KeyName[] = ['gemini_api_key']
 
 /** The request carries the service's own `Origin`. The port is `process.env.PORT`, as in `middleware.ts`. */
 async function fromThePage(): Promise<boolean> {

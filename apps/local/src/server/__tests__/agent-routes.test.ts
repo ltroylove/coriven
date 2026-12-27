@@ -4,19 +4,14 @@ import { IN_MEMORY, withServerDbEnv } from './db-env'
 
 /**
  * The launcher (its status check and one-shot call) and the embeddings, mocked: no `claude` is
- * started, and no network. `ai.ts`'s `anthropic` is a spy the tell route must never reach.
+ * started, and no network. `ai.ts` is not mocked: it has no Anthropic client to reach (issue 117 AC11).
  */
-const launcher = vi.hoisted(() => ({ status: vi.fn(), oneShot: vi.fn(), anthropic: vi.fn() }))
+const launcher = vi.hoisted(() => ({ status: vi.fn(), oneShot: vi.fn() }))
 
 vi.mock('../claude', async importOriginal => ({
   ...(await importOriginal<typeof import('../claude')>()),
   claudeStatus: launcher.status,
   claudeOneShot: launcher.oneShot,
-}))
-
-vi.mock('../ai', async importOriginal => ({
-  ...(await importOriginal<typeof import('../ai')>()),
-  anthropic: launcher.anthropic,
 }))
 
 /** A made-up unit vector: the mocked query embedding, and the memory AC7 stores. */
@@ -34,7 +29,6 @@ const GEMINI = 'gemini-made-up-key'
 beforeEach(() => {
   launcher.status.mockReset()
   launcher.oneShot.mockReset()
-  launcher.anthropic.mockReset()
   launcher.status.mockResolvedValue({ reachable: true, version: '2.1.284' })
   process.env.GEMINI_API_KEY = GEMINI
 })
@@ -190,7 +184,7 @@ describe('POST /api/agent/tell', () => {
     ])
   })
 
-  it('AC8: with no anthropic_api_key, Claude reachable and a Gemini key set, it returns 200 with { entities, facts, failed }', async () => {
+  it('AC8, issue 117 AC11: with no anthropic_api_key and no anthropic in ../ai, Claude reachable and a Gemini key set, it returns 200 with { entities, facts, failed }', async () => {
     const { token, tell } = await server()
     sentinelExtracts()
     expect(process.env.ANTHROPIC_API_KEY).toBeUndefined()
@@ -201,7 +195,6 @@ describe('POST /api/agent/tell', () => {
     expect(Object.keys(await res.json()).sort()).toEqual(['entities', 'facts', 'failed'])
     expect(launcher.status).toHaveBeenCalledTimes(1)
     expect(launcher.oneShot).toHaveBeenCalledTimes(1)
-    expect(launcher.anthropic).not.toHaveBeenCalled()
   })
 
   it('AC8: when the status check fails, for each of the three reasons, it returns 503 with the error message and runs no Sentinel', async () => {

@@ -7,14 +7,12 @@ import { IN_MEMORY, withServerDbEnv } from './db-env'
 /**
  * The chat engine with the Claude Agent SDK's `query` stubbed (`chat-model.ts`): no `claude` is
  * started and nothing reaches the network. The SDK's other exports are real, so the tools server
- * is the real one and a tool call runs the real `runTool`.
+ * is the real one and a tool call runs the real `runTool`. The `../ai` mock has no `anthropic`
+ * entry: `ai.ts` has no Anthropic client (issue 117 AC11).
  */
 const mock = vi.hoisted(() => ({
   query: vi.fn(),
   requests: [] as QueryRequest[],
-  anthropic: vi.fn(() => {
-    throw new Error('anthropic() must not be called')
-  }),
   sentinel: vi.fn(),
 }))
 
@@ -25,7 +23,6 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async importOriginal => ({
 
 vi.mock('../ai', async importOriginal => ({
   ...(await importOriginal<typeof import('../ai')>()),
-  anthropic: mock.anthropic,
   chatModel: () => 'made-up-chat-model',
 }))
 
@@ -42,7 +39,6 @@ let engine: typeof import('../chat/engine')
 beforeEach(async () => {
   mock.query.mockReset()
   mock.requests.length = 0
-  mock.anthropic.mockClear()
   mock.sentinel.mockReset()
   mock.sentinel.mockResolvedValue({ entities: [], facts: [], failed: [] })
   engine = await import('../chat/engine')
@@ -69,7 +65,7 @@ function onlyError(events: unknown[]): { type: 'error'; message: string } {
 }
 
 describe('runChat', () => {
-  it('AC1: a text-only reply streams text_delta events then done, and stores the user row and the assistant row', async () => {
+  it('AC1, issue 117 AC11: a text-only reply streams text_delta events then done, and stores the user row and the assistant row', async () => {
     modelReplies(say('Hello', ' there'))
 
     const events = await collect('Hi, what can you do?')
@@ -83,7 +79,6 @@ describe('runChat', () => {
       { role: 'user', content: [{ type: 'text', text: 'Hi, what can you do?' }] },
       { role: 'assistant', content: [{ type: 'text', text: 'Hello' }, { type: 'text', text: ' there' }] },
     ])
-    expect(mock.anthropic).not.toHaveBeenCalled()
   })
 
   it("AC1: the query gets chatModel()'s model, the system prompt, findClaude()'s path and Coriven's MCP server as its only tools", async () => {
@@ -116,7 +111,6 @@ describe('runChat', () => {
     expect(options.persistSession).toBe(false)
     expect(options.cwd).toBe(os.tmpdir())
     expect(options.includePartialMessages).toBe(true)
-    expect(mock.anthropic).not.toHaveBeenCalled()
   })
 
   it('AC1: an empty ANTHROPIC_API_KEY is dropped from the environment the query gets', async () => {

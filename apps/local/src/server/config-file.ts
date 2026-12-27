@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import path from 'node:path'
 
 /**
- * The service's one reader and writer of the owner's `config.json`: the AI keys and model names.
+ * The service's one reader and writer of the owner's `config.json`: the Gemini key and model names.
  *
  * The file is the one the `coriven` CLI uses (decision 001). Its path rules are copied from
  * `packages/cli/src/config.ts`, not imported. It is read fresh on every call, so an edit takes
@@ -56,33 +56,39 @@ function nonEmpty(value: unknown): string | undefined {
 
 /**
  * The key in force. A set variable wins even when it is `''`, which means "no key": `dev:local`
- * blanks both on purpose so a throwaway instance never uses the owner's keys.
+ * blanks it on purpose so a throwaway instance never uses the owner's key.
  */
-function key(envVar: 'ANTHROPIC_API_KEY' | 'GEMINI_API_KEY', fileKey: string): string | undefined {
+function key(envVar: 'GEMINI_API_KEY', fileKey: string): string | undefined {
   const fromEnv = process.env[envVar]
   if (fromEnv !== undefined) return nonEmpty(fromEnv)
   return nonEmpty(readConfig()[fileKey])
-}
-
-export function anthropicKey(): string | undefined {
-  return key('ANTHROPIC_API_KEY', 'anthropic_api_key')
 }
 
 export function geminiKey(): string | undefined {
   return key('GEMINI_API_KEY', 'gemini_api_key')
 }
 
+/**
+ * The file holds a non-empty `anthropic_api_key`. Claude runs on the owner's Claude Code login, so
+ * that key is never used: this only lets `/settings` say it can be removed. It reads the file only,
+ * never `ANTHROPIC_API_KEY`, and never returns the value.
+ */
+export function hasUnusedAnthropicKey(): boolean {
+  return nonEmpty(readConfig().anthropic_api_key) !== undefined
+}
+
 /** The AI keys `setKeys` writes. */
 export interface AiKeys {
-  anthropic_api_key?: string
   gemini_api_key?: string
 }
 
-const AI_KEY_NAMES = ['anthropic_api_key', 'gemini_api_key'] as const
+const AI_KEY_NAMES = ['gemini_api_key'] as const
 
 /**
  * Sets the given AI keys in the file, trimmed, and keeps every other key as it is (the CLI's
- * `token` and `url`, `models`, anything else). A missing file, and its folder, are created.
+ * `token` and `url`, `models`, a leftover `anthropic_api_key`, anything else). Any name not in
+ * `AI_KEY_NAMES` is ignored, so it never writes `anthropic_api_key`. A missing file, and its folder,
+ * are created.
  *
  * An empty or whitespace-only key is refused with a `ConfigFileError` naming the key, never its
  * value, and nothing is written; removing a key is not offered. The write is atomic: a temporary
