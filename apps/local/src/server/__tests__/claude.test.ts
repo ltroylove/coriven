@@ -156,6 +156,18 @@ describe('findClaude (AC1)', () => {
   })
 })
 
+/** The status check and the one-shot call, each awaited to its rejection, checked to be a `ClaudeUnavailableError` for `reason`. */
+async function bothRefuse(d: LauncherDeps, reason: ClaudeUnavailableError['reason']): Promise<ClaudeUnavailableError[]> {
+  const errors: ClaudeUnavailableError[] = []
+  for (const call of [() => claudeStatus(d), () => claudeOneShot({ system: 'S', message: 'M' }, d)]) {
+    const err = await call().catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ClaudeUnavailableError)
+    expect((err as ClaudeUnavailableError).reason).toBe(reason)
+    errors.push(err as ClaudeUnavailableError)
+  }
+  return errors
+}
+
 describe('the refusal while ANTHROPIC_API_KEY is set (AC2)', () => {
   const KEY = 'sk-ant-made-up-key-value'
 
@@ -164,12 +176,9 @@ describe('the refusal while ANTHROPIC_API_KEY is set (AC2)', () => {
     const { spawn } = spawner({})
     const d = deps(spawn, { ANTHROPIC_API_KEY: KEY })
 
-    for (const call of [() => claudeStatus(d), () => claudeOneShot({ system: 'S', message: 'M' }, d)]) {
-      const err = await call().catch((e: unknown) => e)
-      expect(err).toBeInstanceOf(ClaudeUnavailableError)
-      expect((err as ClaudeUnavailableError).reason).toBe('api-key-set')
-      expect((err as Error).message).toContain('bill the API instead of the subscription')
-      expect((err as Error).message).not.toContain(KEY)
+    for (const err of await bothRefuse(d, 'api-key-set')) {
+      expect(err.message).toContain('bill the API instead of the subscription')
+      expect(err.message).not.toContain(KEY)
     }
     expect(spawn).not.toHaveBeenCalled()
   })
@@ -196,11 +205,8 @@ describe('no binary found (AC3)', () => {
     const { spawn } = spawner({})
     const d = deps(spawn)
 
-    for (const call of [() => claudeStatus(d), () => claudeOneShot({ system: 'S', message: 'M' }, d)]) {
-      const err = await call().catch((e: unknown) => e)
-      expect(err).toBeInstanceOf(ClaudeUnavailableError)
-      expect((err as ClaudeUnavailableError).reason).toBe('not-installed')
-      expect((err as Error).message).toContain('Claude Code was not found on PATH or in ~/.local/bin')
+    for (const err of await bothRefuse(d, 'not-installed')) {
+      expect(err.message).toContain('Claude Code was not found on PATH or in ~/.local/bin')
     }
     expect(spawn).not.toHaveBeenCalled()
   })
