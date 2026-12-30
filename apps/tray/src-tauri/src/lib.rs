@@ -128,8 +128,10 @@ pub fn run() {
         .expect("error while building Coriven tray application")
         .run(|_app, event| {
             // Keep the process alive when all windows are closed — the tray icon
-            // is the app's presence. The Quit menu item calls app.exit(0) directly.
-            if let tauri::RunEvent::ExitRequested { api, .. } = event {
+            // is the app's presence. Tauri raises that exit with `code: None`.
+            // The Quit menu item's app.exit(0) raises `code: Some(0)`, which must
+            // go through, so only the `None` exit is prevented.
+            if let tauri::RunEvent::ExitRequested { code: None, api, .. } = event {
                 api.prevent_exit();
             }
         });

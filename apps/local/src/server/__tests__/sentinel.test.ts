@@ -2,12 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { IN_MEMORY, withServerDbEnv } from './db-env'
 
-/** `ai.ts` and `embedding.ts`, mocked: no network and no live AI. */
-const mock = vi.hoisted(() => ({ create: vi.fn(), embed: vi.fn() }))
+/**
+ * The launcher's one-shot call and `embedding.ts`, mocked: no `claude` is started, and no network.
+ * `ai.ts` is not mocked: it has no Anthropic client to reach (issue 117 AC11).
+ */
+const mock = vi.hoisted(() => ({ oneShot: vi.fn(), embed: vi.fn() }))
 
-vi.mock('../ai', () => ({
-  anthropic: () => ({ messages: { create: mock.create } }),
-  sentinelModel: () => 'made-up-sentinel-model',
+vi.mock('../claude', async importOriginal => ({
+  ...(await importOriginal<typeof import('../claude')>()),
+  claudeOneShot: mock.oneShot,
 }))
 
 vi.mock('../memory/embedding', () => ({ embedMemory: mock.embed }))
@@ -17,9 +20,9 @@ withServerDbEnv(() => IN_MEMORY)
 let db: Database.Database
 let sentinel: typeof import('../memory/sentinel')
 
-/** The model answers with `text` as its one text block. */
+/** The launcher's one-shot call resolves `text`, the JSON output's `result`. */
 function modelSays(text: string) {
-  mock.create.mockResolvedValue({ content: [{ type: 'text', text }] })
+  mock.oneShot.mockResolvedValue(text)
 }
 
 const TWO_AND_TWO = JSON.stringify({
@@ -31,7 +34,7 @@ const TWO_AND_TWO = JSON.stringify({
 })
 
 beforeEach(async () => {
-  mock.create.mockReset()
+  mock.oneShot.mockReset()
   mock.embed.mockReset()
   // No vectors: every fact is added, so the writer's choice doesn't depend on the test.
   mock.embed.mockResolvedValue(null)
@@ -62,10 +65,33 @@ describe('runSentinel (AC3)', () => {
       { content: 'Sam climbs at Granite Gym on Tuesdays', source: 'laptop' },
     ])
 
-    const req = mock.create.mock.calls[0][0]
-    expect(req.model).toBe('made-up-sentinel-model')
+    expect(mock.oneShot).toHaveBeenCalledTimes(1)
+    const req = mock.oneShot.mock.calls[0][0]
     expect(req.system).toContain('Return ONLY valid JSON')
-    expect(req.messages[0].content).toContain('Extract from this user message:')
+    expect(req.message).toContain('Extract from this user message:')
+  })
+
+  it('AC7, issue 117 AC11: the extraction comes through the launcher, and is saved as before, with no anthropic in ../ai', async () => {
+    modelSays(TWO_AND_TWO)
+
+    const result = await sentinel.runSentinel('Sam likes rock climbing and goes to Granite Gym.', 'user', 'laptop')
+
+    expect(result.facts).toEqual(['Sam likes rock climbing', 'Sam climbs at Granite Gym on Tuesdays'])
+    expect(result.failed).toEqual([])
+    expect(mock.oneShot).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC7: when the launcher rejects (unavailable or a failed call), runSentinel returns failed: [extraction] without throwing', async () => {
+    const { ClaudeUnavailableError, ClaudeCallError } = await import('../claude')
+    for (const err of [new ClaudeUnavailableError('not-logged-in'), new ClaudeCallError('claude -p exited 1')]) {
+      mock.oneShot.mockReset()
+      mock.oneShot.mockRejectedValue(err)
+
+      const result = await sentinel.runSentinel('Sam likes rock climbing very much.', 'user', 'laptop')
+
+      expect(result).toEqual({ entities: [], facts: [], failed: ['extraction'] })
+    }
+    expect(db.prepare('SELECT count(*) AS n FROM memories').get()).toEqual({ n: 0 })
   })
 
   it('AC3: a repeated name, in any case, bumps mention_count and sets last_mentioned', async () => {
@@ -104,11 +130,11 @@ describe('runSentinel (AC3)', () => {
     const result = await sentinel.runSentinel(' hi!! ', 'user', 'laptop')
 
     expect(result).toEqual({ entities: [], facts: [], failed: [] })
-    expect(mock.create).not.toHaveBeenCalled()
+    expect(mock.oneShot).not.toHaveBeenCalled()
   })
 
   it('AC3: it never throws: a failing model call is failed: [extraction], and the error is not in the result', async () => {
-    mock.create.mockRejectedValue(new Error('made-up failure with sk-ant-made-up-key'))
+    mock.oneShot.mockRejectedValue(new Error('made-up failure with sk-ant-made-up-key'))
 
     const result = await sentinel.runSentinel('Sam likes rock climbing very much.', 'user', 'laptop')
 

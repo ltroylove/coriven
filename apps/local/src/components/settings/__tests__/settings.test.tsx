@@ -50,33 +50,54 @@ function field(container: HTMLElement, label: string): HTMLElement {
   return form
 }
 
+/** The line saying the file's Anthropic key is not used. */
+const UNUSED = /Anthropic key in config\.json is not used/
+
 describe('the settings page', () => {
-  it('AC4: with the Anthropic key sk-test-abcdef1234 in the file, the page holds 1234 and never abcdef', async () => {
-    config.write({ anthropic_api_key: ANTHROPIC, token: 'made-up-token' })
+  it('issue 117 AC7: renders one key form, labelled "Gemini API key", and names neither "Anthropic API key" nor ANTHROPIC_API_KEY', async () => {
+    config.write({})
     const { container } = await renderSettings()
-    expect(container.innerHTML).toContain('1234')
-    expect(container.innerHTML).not.toContain('abcdef')
-    expect(container.innerHTML).not.toContain('made-up-token')
-  })
-
-  it('AC5: a set key shows state--done "Set", a missing one state--due "Needs a key"; the config path is named', async () => {
-    config.write({ anthropic_api_key: ANTHROPIC })
-    const { container } = await renderSettings()
-
-    const anthropic = field(container, 'Anthropic API key')
-    expect(anthropic.querySelector('.state.state--done')?.textContent).toBe('Set')
-    expect(anthropic.querySelector('.state--due')).toBeNull()
-
-    const gemini = field(container, 'Gemini API key')
-    expect(gemini.querySelector('.state.state--due')?.textContent).toBe('Needs a key')
-    expect(gemini.querySelector('.state--done')).toBeNull()
-
-    expect(container.textContent).toContain(config.file())
-    expect(container.textContent).toContain('ANTHROPIC_API_KEY')
+    const forms = container.querySelectorAll('form')
+    expect(forms).toHaveLength(1)
+    expect(forms[0].getAttribute('aria-label')).toBe('Gemini API key')
+    expect(container.textContent).not.toContain('Anthropic API key')
+    expect(container.textContent).not.toContain('ANTHROPIC_API_KEY')
     expect(container.textContent).toContain('GEMINI_API_KEY')
   })
 
-  it('AC5: a key from its environment variable is shown as set, and the field says the variable is in force', async () => {
+  it('issue 117 AC8: with anthropic_api_key sk-test-abcdef1234 in the file, a line says it is not used, and the HTML holds neither abcdef nor 1234', async () => {
+    config.write({ anthropic_api_key: ANTHROPIC, token: 'made-up-token' })
+    const { container } = await renderSettings()
+    expect(container.textContent).toMatch(UNUSED)
+    expect(container.innerHTML).not.toContain('abcdef')
+    expect(container.innerHTML).not.toContain('1234')
+    expect(container.innerHTML).not.toContain('made-up-token')
+  })
+
+  it('issue 117 AC8: with no anthropic_api_key in the file, the not-used line is absent', async () => {
+    config.write({ gemini_api_key: GEMINI })
+    const { container } = await renderSettings()
+    expect(container.textContent).not.toMatch(UNUSED)
+  })
+
+  it('a set key shows state--done "Set" with its last four, a missing one state--due "Needs a key"; the config path is named', async () => {
+    config.write({})
+    const missing = field((await renderSettings()).container, 'Gemini API key')
+    expect(missing.querySelector('.state.state--due')?.textContent).toBe('Needs a key')
+    expect(missing.querySelector('.state--done')).toBeNull()
+    cleanup()
+
+    config.write({ gemini_api_key: GEMINI })
+    const { container } = await renderSettings()
+    const gemini = field(container, 'Gemini API key')
+    expect(gemini.querySelector('.state.state--done')?.textContent).toBe('Set')
+    expect(gemini.querySelector('.state--due')).toBeNull()
+    expect(container.innerHTML).toContain('wxyz')
+    expect(container.innerHTML).not.toContain('made-up-key')
+    expect(container.textContent).toContain(config.file())
+  })
+
+  it('a key from its environment variable is shown as set, and the field says the variable is in force', async () => {
     config.write({})
     process.env.GEMINI_API_KEY = GEMINI
     const { container } = await renderSettings()
@@ -87,15 +108,15 @@ describe('the settings page', () => {
     expect(container.innerHTML).not.toContain('made-up-key')
   })
 
-  it('AC6: a pagehead, a field per key with field__value holding the last four when set, and one button--primary per form', async () => {
-    config.write({ anthropic_api_key: ANTHROPIC, gemini_api_key: GEMINI })
+  it('a pagehead, the key field with field__value holding the last four when set, and one button--primary', async () => {
+    config.write({ gemini_api_key: GEMINI })
     const { container } = await renderSettings()
 
     expect(container.querySelectorAll('header.pagehead')).toHaveLength(1)
     expect(container.querySelector('.pagehead__title')?.textContent).toBe('Settings')
 
     const forms = Array.from(container.querySelectorAll('form'))
-    expect(forms).toHaveLength(2)
+    expect(forms).toHaveLength(1)
     for (const form of forms) {
       expect(form.classList.contains('field')).toBe(true)
       expect(form.querySelector('.field__label')).not.toBeNull()
@@ -104,23 +125,22 @@ describe('the settings page', () => {
       expect(primaries).toHaveLength(1)
       expect(primaries[0].textContent).toBe('Save')
     }
-    expect(field(container, 'Anthropic API key').querySelector('.field__value')?.textContent).toContain('1234')
     expect(field(container, 'Gemini API key').querySelector('.field__value')?.textContent).toContain('wxyz')
   })
 
-  it('AC6: with the input empty, Save is disabled and says why beside it (rule 13); a missing key has no field__value', async () => {
+  it('with the input empty, Save is disabled and says why beside it (rule 13); a missing key has no field__value', async () => {
     const { container } = await renderSettings()
-    const anthropic = field(container, 'Anthropic API key')
-    const save = within(anthropic).getByRole('button', { name: 'Save' }) as HTMLButtonElement
+    const gemini = field(container, 'Gemini API key')
+    const save = within(gemini).getByRole('button', { name: 'Save' }) as HTMLButtonElement
     expect(save.disabled).toBe(true)
-    expect(anthropic.textContent).toContain('Enter a key first')
-    expect(anthropic.querySelector('.field__value')).toBeNull()
+    expect(gemini.textContent).toContain('Enter a key first')
+    expect(gemini.querySelector('.field__value')).toBeNull()
   })
 
   it.each([
     ['is not valid JSON', '{ not json', 'is not valid JSON'],
     ['does not hold a JSON object', '[1, 2]', 'does not hold a JSON object'],
-  ])('a config file that %s: the page still renders its pagehead, the error in state--failed, and both keys as not set', async (_label, content, words) => {
+  ])('a config file that %s: the page still renders its pagehead, the error in state--failed, and the key as not set', async (_label, content, words) => {
     config.write(content)
     const { container } = await renderSettings()
     expect(container.querySelectorAll('header.pagehead')).toHaveLength(1)
@@ -128,9 +148,8 @@ describe('the settings page', () => {
     expect(alert?.querySelector('.state.state--failed')).not.toBeNull()
     expect(alert?.textContent).toContain(config.file())
     expect(alert?.textContent).toContain(words)
-    for (const label of ['Anthropic API key', 'Gemini API key']) {
-      expect(field(container, label).querySelector('.state.state--due')?.textContent).toBe('Needs a key')
-    }
+    expect(field(container, 'Gemini API key').querySelector('.state.state--due')?.textContent).toBe('Needs a key')
+    expect(container.textContent).not.toMatch(UNUSED)
   })
 
   it('a config file that cannot be read leaves a key from its environment variable shown as set', async () => {
@@ -139,7 +158,6 @@ describe('the settings page', () => {
     const { container } = await renderSettings()
     expect(container.querySelector('main > [role="alert"] .state--failed')).not.toBeNull()
     expect(field(container, 'Gemini API key').querySelector('.state.state--done')?.textContent).toBe('Set')
-    expect(field(container, 'Anthropic API key').querySelector('.state.state--due')?.textContent).toBe('Needs a key')
   })
 
   it('with no config path to be found (APPDATA or HOME unset), the page still renders and says why', async () => {
@@ -151,7 +169,7 @@ describe('the settings page', () => {
       const alert = container.querySelector('main > [role="alert"]')
       expect(alert?.querySelector('.state.state--failed')).not.toBeNull()
       expect(alert?.textContent).toMatch(/(APPDATA|HOME) is not set/)
-      expect(container.querySelectorAll('form')).toHaveLength(2)
+      expect(container.querySelectorAll('form')).toHaveLength(1)
     } finally {
       for (const [k, v] of Object.entries(saved)) {
         if (v === undefined) delete process.env[k]
@@ -168,16 +186,31 @@ describe('the settings action', () => {
     return data
   }
 
-  it('AC7: saves the submitted key through setKeys, keeps the rest of the file, and re-renders /settings and /', async () => {
+  it('saves the submitted key through setKeys, keeps the rest of the file, and re-renders /settings and /', async () => {
     config.write({ token: 'made-up-token' })
     const { saveKey } = await import('../../../app/settings/actions')
-    expect(await saveKey('anthropic_api_key', null, form(`  ${ANTHROPIC}  `))).toEqual({ ok: true })
-    expect(JSON.parse(readFileSync(config.file(), 'utf8'))).toEqual({ token: 'made-up-token', anthropic_api_key: ANTHROPIC })
+    expect(await saveKey('gemini_api_key', null, form(`  ${GEMINI}  `))).toEqual({ ok: true })
+    expect(JSON.parse(readFileSync(config.file(), 'utf8'))).toEqual({ token: 'made-up-token', gemini_api_key: GEMINI })
     expect(revalidatePath).toHaveBeenCalledWith('/settings')
     expect(revalidatePath).toHaveBeenCalledWith('/')
   })
 
-  it('AC7: an empty value returns a refusal message and the file is unchanged', async () => {
+  it("issue 117 AC9: saveKey('anthropic_api_key', …) from the page's own Origin returns 'Unknown key.' and writes nothing", async () => {
+    const { saveKey } = await import('../../../app/settings/actions')
+    type Name = Parameters<typeof saveKey>[0]
+    const refused = { ok: false, message: 'Unknown key.' }
+
+    expect(await saveKey('anthropic_api_key' as Name, null, form(ANTHROPIC))).toEqual(refused)
+    expect(() => readFileSync(config.file())).toThrow()
+
+    config.write({ token: 'made-up-token' })
+    const before = readFileSync(config.file())
+    expect(await saveKey('anthropic_api_key' as Name, null, form(ANTHROPIC))).toEqual(refused)
+    expect(readFileSync(config.file()).equals(before)).toBe(true)
+    expect(revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('an empty value returns a refusal message and the file is unchanged', async () => {
     config.write({ token: 'made-up-token', gemini_api_key: GEMINI })
     const before = readFileSync(config.file())
     const { saveKey } = await import('../../../app/settings/actions')
@@ -190,12 +223,12 @@ describe('the settings action', () => {
     expect(revalidatePath).not.toHaveBeenCalled()
   })
 
-  it("AC7: a call without the page's own Origin is refused and writes nothing", async () => {
+  it("a call without the page's own Origin is refused and writes nothing", async () => {
     request.origin = null
     const { saveKey } = await import('../../../app/settings/actions')
-    expect(await saveKey('anthropic_api_key', null, form(ANTHROPIC))).toEqual({ ok: false, message: 'Only the page can do this.' })
+    expect(await saveKey('gemini_api_key', null, form(GEMINI))).toEqual({ ok: false, message: 'Only the page can do this.' })
     request.origin = 'http://made-up.example'
-    expect((await saveKey('anthropic_api_key', null, form(ANTHROPIC))).ok).toBe(false)
+    expect((await saveKey('gemini_api_key', null, form(GEMINI))).ok).toBe(false)
     expect(() => readFileSync(config.file())).toThrow()
   })
 })
@@ -208,9 +241,9 @@ describe('the first-run notice on the home page', () => {
 
   it.each([
     ['no keys', {}],
-    ['only the Anthropic key', { anthropic_api_key: ANTHROPIC }],
-    ['only the Gemini key', { gemini_api_key: GEMINI }],
-  ])('AC8: with %s, the home page shows the notice linking to /settings', async (_label, file) => {
+    ['only anthropic_api_key in the file', { anthropic_api_key: ANTHROPIC }],
+    ['a config file that cannot be read', '{ not json'],
+  ])('issue 117 AC10: with %s, the home page shows the notice linking to /settings', async (_label, file) => {
     config.write(file)
     const { container } = await renderHome()
     const notices = container.querySelectorAll('.notice')
@@ -220,14 +253,14 @@ describe('the first-run notice on the home page', () => {
     expect(link?.getAttribute('href')).toBe('/settings')
   })
 
-  it('AC8: with both keys set, the home page shows no notice', async () => {
-    config.write({ anthropic_api_key: ANTHROPIC, gemini_api_key: GEMINI })
+  it('issue 117 AC10: with only gemini_api_key set, the home page shows no notice', async () => {
+    config.write({ gemini_api_key: GEMINI })
     const { container } = await renderHome()
     expect(container.querySelector('.notice')).toBeNull()
     expect(screen.queryByText(/need your AI keys/)).toBeNull()
   })
 
-  it('AC10: with the notice shown, the home page still opens with its one pagehead', async () => {
+  it('with the notice shown, the home page still opens with its one pagehead', async () => {
     const { container } = await renderHome()
     expect(container.querySelector('.notice')).not.toBeNull()
     expect(container.querySelectorAll('header.pagehead')).toHaveLength(1)

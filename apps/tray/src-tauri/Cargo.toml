@@ -1,6 +1,6 @@
 [package]
 name = "coriven-tray"
-version = "0.1.0"
+version = "0.2.0"
 description = "Coriven tray app — thin shell over the API (no DB, no business logic)"
 edition = "2021"
 authors = ["Roy Love"]

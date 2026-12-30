@@ -1,43 +1,44 @@
+import os from 'node:os'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
-import { call, fakeModel, say } from './chat-model'
-import { withConfigFileEnv } from './config-env'
+import { call, calls, failWith, fakeModel, played, say, withFakeClaude, type QueryRequest } from './chat-model'
 import { IN_MEMORY, withServerDbEnv } from './db-env'
 
 /**
- * The chat model, mocked: no network and no live AI. `stream` gets a faked stream, and records a
- * copy of each request, since the engine keeps adding to its messages array afterwards.
+ * The chat engine with the Claude Agent SDK's `query` stubbed (`chat-model.ts`): no `claude` is
+ * started and nothing reaches the network. The SDK's other exports are real, so the tools server
+ * is the real one and a tool call runs the real `runTool`. The `../ai` mock has no `anthropic`
+ * entry: `ai.ts` has no Anthropic client (issue 117 AC11).
  */
 const mock = vi.hoisted(() => ({
-  stream: vi.fn(),
-  requests: [] as { model: string; max_tokens: number; system: string; messages: unknown[]; tools: { name: string }[] }[],
-  realClient: false,
+  query: vi.fn(),
+  requests: [] as QueryRequest[],
   sentinel: vi.fn(),
 }))
 
-vi.mock('../ai', async importOriginal => {
-  const actual = await importOriginal<typeof import('../ai')>()
-  return {
-    ...actual,
-    anthropic: () => (mock.realClient ? actual.anthropic() : { messages: { stream: mock.stream } }),
-    chatModel: () => 'made-up-chat-model',
-  }
-})
+vi.mock('@anthropic-ai/claude-agent-sdk', async importOriginal => ({
+  ...(await importOriginal<typeof import('@anthropic-ai/claude-agent-sdk')>()),
+  query: mock.query,
+}))
+
+vi.mock('../ai', async importOriginal => ({
+  ...(await importOriginal<typeof import('../ai')>()),
+  chatModel: () => 'made-up-chat-model',
+}))
 
 vi.mock('../memory/sentinel', () => ({ runSentinel: mock.sentinel }))
 
 withServerDbEnv(() => IN_MEMORY)
-const config = withConfigFileEnv('coriven-chat-engine-')
+const claude = withFakeClaude()
 
-const modelReplies = fakeModel(mock.stream, mock.requests)
+const modelReplies = fakeModel(mock.query, mock.requests)
 
 let db: Database.Database
 let engine: typeof import('../chat/engine')
 
 beforeEach(async () => {
-  mock.stream.mockReset()
+  mock.query.mockReset()
   mock.requests.length = 0
-  mock.realClient = false
   mock.sentinel.mockReset()
   mock.sentinel.mockResolvedValue({ entities: [], facts: [], failed: [] })
   engine = await import('../chat/engine')
@@ -56,8 +57,15 @@ const stored = () =>
     content: JSON.parse(r.content),
   }))
 
+/** The one event of a chat that failed before its query: asserts it is a lone `error` and returns it. */
+function onlyError(events: unknown[]): { type: 'error'; message: string } {
+  expect(events).toHaveLength(1)
+  expect(events[0]).toMatchObject({ type: 'error', message: expect.any(String) })
+  return events[0] as { type: 'error'; message: string }
+}
+
 describe('runChat', () => {
-  it('AC1: a text-only reply streams text_delta events then done, and stores the user and assistant messages', async () => {
+  it('AC1, issue 117 AC11: a text-only reply streams text_delta events then done, and stores the user row and the assistant row', async () => {
     modelReplies(say('Hello', ' there'))
 
     const events = await collect('Hi, what can you do?')
@@ -71,31 +79,87 @@ describe('runChat', () => {
       { role: 'user', content: [{ type: 'text', text: 'Hi, what can you do?' }] },
       { role: 'assistant', content: [{ type: 'text', text: 'Hello' }, { type: 'text', text: ' there' }] },
     ])
-
-    const req = mock.requests[0]
-    expect(req.model).toBe('made-up-chat-model')
-    expect(req.max_tokens).toBe(4096)
-    expect(req.system).toContain('You are Coriven')
-    expect(req.messages).toEqual([{ role: 'user', content: [{ type: 'text', text: 'Hi, what can you do?' }] }])
-    expect(req.tools.map(t => t.name)).toEqual(expect.arrayContaining(['create_task', 'list_tasks', 'recall_memories']))
   })
 
-  it('AC1: the history sent to the model is rebuilt from chat_messages', async () => {
+  it("AC1: the query gets chatModel()'s model, the system prompt, findClaude()'s path and Coriven's MCP server as its only tools", async () => {
+    const { findClaude } = await import('../claude')
+    const { TOOLS } = await import('../tools')
+    modelReplies(say('Hi'))
+
+    await collect('Hello')
+
+    expect(mock.query).toHaveBeenCalledTimes(1)
+    const { prompt, options } = mock.requests[0]
+    expect(prompt).toBe('Hello')
+    expect(options.model).toBe('made-up-chat-model')
+    expect(options.systemPrompt).toEqual(expect.stringContaining('You are Coriven'))
+    expect(options.pathToClaudeCodeExecutable).toBe(findClaude())
+    expect(options.pathToClaudeCodeExecutable).toBe(claude.file)
+
+    // Coriven's server is the only MCP server, and no built-in Claude Code tool is available.
+    expect(Object.keys(options.mcpServers ?? {})).toEqual(['coriven'])
+    expect(options.mcpServers?.coriven).toMatchObject({ type: 'sdk', name: 'coriven' })
+    expect(options.tools).toEqual([])
+    expect([...(options.allowedTools ?? [])].sort()).toEqual(Object.keys(TOOLS).map(name => `mcp__coriven__${name}`).sort())
+    expect(options.disallowedTools ?? []).toEqual([])
+
+    // Isolated as claudeOneShot is.
+    expect(options.strictMcpConfig).toBe(true)
+    expect(options.settingSources).toEqual([])
+    expect(options.settings).toEqual({ disableAllHooks: true })
+    expect(options.settingsDelivery).toBe('argv')
+    expect(options.persistSession).toBe(false)
+    expect(options.cwd).toBe(os.tmpdir())
+    expect(options.includePartialMessages).toBe(true)
+  })
+
+  it('AC1: an empty ANTHROPIC_API_KEY is dropped from the environment the query gets', async () => {
+    process.env.ANTHROPIC_API_KEY = ''
+    modelReplies(say('Hi'))
+
+    expect((await collect('Hello')).at(-1)).toEqual({ type: 'done' })
+
+    const env = mock.requests[0].options.env ?? {}
+    expect(Object.keys(env)).not.toContain('ANTHROPIC_API_KEY')
+    expect(env.PATH ?? env.Path).toBe(process.env.PATH)
+  })
+
+  it('AC2: the earlier messages stored in chat_messages reach the query with the new message', async () => {
     modelReplies(say('First answer'))
     await collect('First question')
+    // A row the browser never sent: the history is read from chat_messages.
+    db.prepare("INSERT INTO chat_messages (id, role, content) VALUES ('m-x', 'user', ?)").run(
+      JSON.stringify([{ type: 'text', text: 'A stored aside' }]),
+    )
     modelReplies(say('Second answer'))
     mock.requests.length = 0
 
     await collect('Second question')
 
-    expect(mock.requests[0].messages).toEqual([
-      { role: 'user', content: [{ type: 'text', text: 'First question' }] },
-      { role: 'assistant', content: [{ type: 'text', text: 'First answer' }] },
-      { role: 'user', content: [{ type: 'text', text: 'Second question' }] },
-    ])
+    const { prompt } = mock.requests[0]
+    expect(prompt).toContain('User: First question')
+    expect(prompt).toContain('Coriven: First answer')
+    expect(prompt).toContain('User: A stored aside')
+    expect(prompt.indexOf('First question')).toBeLessThan(prompt.indexOf('First answer'))
+    expect(prompt.trimEnd().endsWith('Second question')).toBe(true)
+    expect(prompt.split('Second question')).toHaveLength(2)
   })
 
-  it("AC3: a locked constraint blocks the call, the handler does not run, and the model's next turn is told so", async () => {
+  it('AC2: earlier tool calls and their results reach the query as part of the history', async () => {
+    modelReplies(call('tu_1', 'create_task', { title: 'Buy birdseed' }), say('Added.'))
+    await collect('Remind me to buy birdseed')
+    modelReplies(say('Yes.'))
+    mock.requests.length = 0
+
+    await collect('Did you add it?')
+
+    const { prompt } = mock.requests[0]
+    expect(prompt).toContain('create_task')
+    expect(prompt).toContain('Buy birdseed')
+    expect(prompt).toContain('Coriven: Added.')
+  })
+
+  it('AC5: a locked constraint blocks the call: no handler runs, a blocked audit row, and an isError result to the SDK', async () => {
     db.prepare("INSERT INTO constraints (id, rule, rationale, scope, locked) VALUES ('c1', 'never water plants', 'A made-up reason', 'all', 1)").run()
     modelReplies(call('tu_1', 'create_task', { title: 'Water the plants' }), say('That is blocked.'))
 
@@ -105,28 +169,29 @@ describe('runChat', () => {
     expect(db.prepare('SELECT tool_name, outcome, source FROM audit_log').all()).toEqual([
       { tool_name: 'create_task', outcome: 'blocked', source: 'chat' },
     ])
-    expect(events).toContainEqual(expect.objectContaining({ type: 'tool_result', tool_use_id: 'tu_1', is_error: true }))
-
-    const next = mock.requests[1].messages.at(-1) as { role: string; content: { type: string; tool_use_id: string; is_error: boolean; content: string }[] }
-    expect(next.role).toBe('user')
-    expect(next.content).toEqual([
-      expect.objectContaining({ type: 'tool_result', tool_use_id: 'tu_1', is_error: true, content: expect.stringContaining('Action blocked by constraint') }),
-    ])
+    const result = events.find(e => (e as { type: string }).type === 'tool_result') as { content: string; is_error: boolean }
+    expect(result).toMatchObject({ type: 'tool_result', tool_use_id: 'tu_1', is_error: true })
+    expect(result.content).toContain('Action blocked by constraint')
+    expect(stored()[2]).toEqual({
+      role: 'user',
+      content: [{ type: 'tool_result', tool_use_id: 'tu_1', content: result.content, is_error: true }],
+    })
     expect(events.at(-1)).toEqual({ type: 'done' })
   })
 
-  it('AC4: a model that asks for a tool on every turn is called at most 10 times, and the stream ends with an error', async () => {
+  it('AC6: the query gets a turn limit of 10, and a result that says the limit was hit ends with an error naming 10 and no done', async () => {
     modelReplies(call('tu_loop', 'list_tasks', {}))
 
     const events = await collect('Keep going')
 
-    expect(mock.stream).toHaveBeenCalledTimes(10)
     expect(engine.MAX_TURNS).toBe(10)
+    expect(mock.requests[0].options.maxTurns).toBe(10)
+    expect(played.turns).toBe(10)
     expect(events.at(-1)).toEqual({ type: 'error', message: expect.stringContaining('10') })
     expect(events.filter(e => (e as { type: string }).type === 'done')).toEqual([])
   })
 
-  it("AC5: the Sentinel is called after the reply with the user's text, role user and source chat", async () => {
+  it("AC7: the Sentinel is called once after the reply, before done, with the user's text, role user and source chat", async () => {
     const seenAtCall: unknown[][] = []
     const events: unknown[] = []
     mock.sentinel.mockImplementation(async () => {
@@ -139,11 +204,11 @@ describe('runChat', () => {
 
     expect(mock.sentinel).toHaveBeenCalledTimes(1)
     expect(mock.sentinel).toHaveBeenCalledWith('Sam likes rock climbing', 'user', 'chat')
-    // Called once the reply has streamed, before done.
     expect(seenAtCall[0]).toEqual([{ type: 'text_delta', delta: 'Noted.' }])
+    expect(events.at(-1)).toEqual({ type: 'done' })
   })
 
-  it('AC5: a Sentinel that rejects changes neither the streamed events nor the stored messages', async () => {
+  it('AC7: a Sentinel that rejects changes neither the streamed events nor the stored rows', async () => {
     modelReplies(say('Noted.'))
     const okEvents = await collect('Sam likes rock climbing')
     const okStored = stored()
@@ -160,31 +225,30 @@ describe('runChat', () => {
     errors.mockRestore()
   })
 
-  it('a chat stopped right after its first tool_use event stores an error tool_result, so the next history is valid', async () => {
+  it('AC8: a chat stopped right after its first tool_use event stops the query and stores INTERRUPTED_RESULT, so the next history is valid', async () => {
     modelReplies(call('tu_1', 'list_tasks', {}))
     const events = engine.runChat('What is on my list?')
-    expect((await events.next()).value).toMatchObject({ type: 'tool_use', id: 'tu_1' })
+    expect((await events.next()).value).toEqual({ type: 'tool_use', id: 'tu_1', name: 'list_tasks', input: {} })
     await events.return(undefined)
+
+    expect(played.aborted).toBe(true)
+    expect(stored()).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'What is on my list?' }] },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'tu_1', name: 'list_tasks', input: {} }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu_1', content: engine.INTERRUPTED_RESULT, is_error: true }] },
+    ])
+
+    const { loadHistory } = await import('../chat/store')
+    expect(loadHistory(db).at(1)).toEqual({ role: 'assistant', content: [{ type: 'tool_use', id: 'tu_1', name: 'list_tasks', input: {} }] })
 
     modelReplies(say('Here it is.'))
     mock.requests.length = 0
-    await collect('Try again')
-
-    expect(mock.requests[0].messages).toEqual([
-      { role: 'user', content: [{ type: 'text', text: 'What is on my list?' }] },
-      { role: 'assistant', content: [{ type: 'tool_use', id: 'tu_1', name: 'list_tasks', input: {} }] },
-      {
-        role: 'user',
-        content: [
-          { type: 'tool_result', tool_use_id: 'tu_1', content: engine.INTERRUPTED_RESULT, is_error: true },
-          { type: 'text', text: 'Try again' },
-        ],
-      },
-    ])
+    expect((await collect('Try again')).at(-1)).toEqual({ type: 'done' })
+    expect(mock.requests[0].prompt).toContain(engine.INTERRUPTED_RESULT)
   })
 
-  it('a reply with empty content is not stored, and the next history holds no empty message', async () => {
-    modelReplies({ content: [], stop_reason: 'end_turn' })
+  it('a reply with no content is not stored, and the next history holds no empty message', async () => {
+    modelReplies(say())
     expect(await collect('Hello')).toEqual([{ type: 'done' }])
     expect(stored()).toEqual([{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }])
 
@@ -192,38 +256,77 @@ describe('runChat', () => {
     mock.requests.length = 0
     await collect('Are you there?')
 
-    expect(mock.requests[0].messages).toEqual([
+    const { loadHistory } = await import('../chat/store')
+    expect(loadHistory(db).slice(0, 1)).toEqual([
       { role: 'user', content: [{ type: 'text', text: 'Hello' }, { type: 'text', text: 'Are you there?' }] },
     ])
+    expect(mock.requests[0].prompt).toContain('User: Hello')
+    expect(mock.requests[0].prompt).not.toContain('Coriven:')
   })
 
-  it('a reply cut off by max_tokens in a tool_use block does not send that unanswered tool_use next time', async () => {
-    modelReplies({ content: [{ type: 'text', text: 'Let me check' }, { type: 'tool_use', id: 'tu_cut', name: 'list_tasks', input: {} }], stop_reason: 'max_tokens' })
-    await collect('What is due?')
+  it('a turn of several tool calls, whose results arrive one message each, stores them as one row, so the next history keeps every call', async () => {
+    modelReplies(calls(['tu_a', 'create_task', { title: 'Buy birdseed' }], ['tu_b', 'create_task', { title: 'Fix the gate' }]), say('Added both.'))
 
-    modelReplies(say('Done.'))
-    mock.requests.length = 0
-    await collect('Go on')
+    expect((await collect('Add two tasks')).at(-1)).toEqual({ type: 'done' })
 
-    expect(mock.requests[0].messages).toEqual([
-      { role: 'user', content: [{ type: 'text', text: 'What is due?' }] },
-      { role: 'assistant', content: [{ type: 'text', text: 'Let me check' }] },
-      { role: 'user', content: [{ type: 'text', text: 'Go on' }] },
-    ])
+    const rows = stored()
+    expect(rows.map(r => r.role)).toEqual(['user', 'assistant', 'user', 'assistant'])
+    expect(rows[2].content.map((b: { tool_use_id: string }) => b.tool_use_id)).toEqual(['tu_a', 'tu_b'])
+
+    const { loadHistory } = await import('../chat/store')
+    const toolUses = loadHistory(db).flatMap(m => (Array.isArray(m.content) ? m.content : [])).filter(b => b.type === 'tool_use')
+    expect(toolUses.map(b => (b as { id: string }).id)).toEqual(['tu_a', 'tu_b'])
   })
 
-  it('AC9: with no Anthropic key, runChat yields an error naming anthropic_api_key and config.json, and holding no key', async () => {
-    mock.realClient = true
-    config.write({ gemini_api_key: 'gemini-made-up-key' })
+  it('AC9: while ANTHROPIC_API_KEY is non-empty, runChat yields one error with the subscription message and never calls query', async () => {
+    process.env.ANTHROPIC_API_KEY = 'sk-made-up-key'
+    modelReplies(say('Hi'))
 
-    const events = await collect('Hello there')
+    const event = onlyError(await collect('Hello there'))
+    expect(event.message).toContain('ANTHROPIC_API_KEY')
+    expect(event.message).toContain('subscription')
+    expect(event.message).not.toContain('sk-made-up-key')
+    expect(mock.query).not.toHaveBeenCalled()
+    expect(stored()).toEqual([])
+  })
 
-    expect(events).toHaveLength(1)
-    const event = events[0] as { type: string; message: string }
-    expect(event.type).toBe('error')
-    expect(event.message).toContain('anthropic_api_key')
-    expect(event.message).toContain('config.json')
-    expect(event.message).not.toContain('gemini-made-up-key')
-    expect(mock.stream).not.toHaveBeenCalled()
+  it('AC9: with no claude binary found, runChat yields one error saying Claude Code was not found', async () => {
+    claude.removeBinary()
+    modelReplies(say('Hi'))
+
+    const event = onlyError(await collect('Hello there'))
+    expect(event.message).toContain('Claude Code was not found')
+    expect(event.message).not.toContain(process.env.PATH!)
+    expect(event.message).not.toContain(os.homedir())
+    expect(mock.query).not.toHaveBeenCalled()
+  })
+
+  it('AC10: when the query throws, runChat yields an error event, logs chat_error and does not throw', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    modelReplies({ throws: new Error('made-up SDK failure') })
+
+    const events = await collect('Hello')
+
+    expect(events).toEqual([{ type: 'error', message: 'made-up SDK failure' }])
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('chat_error'))
+    errors.mockRestore()
+  })
+
+  it('AC10: when the query ends with a failed result, runChat yields an error event, logs chat_error and does not throw', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    for (const failed of [failWith('success', 'made-up expired login'), failWith('error_during_execution', 'made-up execution error')]) {
+      errors.mockClear()
+      mock.sentinel.mockClear()
+      modelReplies(failed)
+
+      const events = await collect('Hello')
+
+      expect(events).toHaveLength(1)
+      expect(events[0]).toEqual({ type: 'error', message: expect.stringMatching(/made-up (expired login|execution error)/) })
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining('chat_error'))
+      expect(mock.sentinel).not.toHaveBeenCalled()
+    }
+    errors.mockRestore()
   })
 })

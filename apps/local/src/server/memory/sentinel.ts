@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
-import { anthropic, sentinelModel } from '../ai'
+import { claudeOneShot } from '../claude'
 import { getDb } from '../db'
 import { writeMemory } from './writer'
 
 /**
  * The Sentinel, rewritten for SQLite from `apps/web/src/lib/memory/sentinel.ts` (reference only,
- * never imported), without the context package. It asks the Sentinel model for the entities and
- * facts in a message, upserts the entities and writes each fact through the writer (decision 003).
+ * never imported), without the context package. It asks the Sentinel model, through the owner's
+ * `claude` (`claude.ts`'s one-shot call), for the entities and facts in a message, upserts the
+ * entities and writes each fact through the writer (decision 003).
  *
  * `POST /api/agent/tell` awaits it and returns its result; the chat (U-1a) will run it after its
  * reply without awaiting it.
@@ -90,19 +91,10 @@ export async function runSentinel(text: string, role: MessageRole, source: strin
   return result
 }
 
-/** The model's extraction, or null when the call fails or its answer isn't the JSON asked for. */
+/** The model's extraction, or null when the launcher rejects or the answer isn't the JSON asked for. */
 async function extract(text: string, role: MessageRole): Promise<Extraction | null> {
   try {
-    const response = await anthropic().messages.create({
-      model: sentinelModel(),
-      max_tokens: 512,
-      system: SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: `Extract from this ${role} message:\n\n${text}` }],
-    })
-    const raw = response.content
-      .filter(b => b.type === 'text')
-      .map(b => b.text)
-      .join('')
+    const raw = await claudeOneShot({ system: SYSTEM_PROMPT, message: `Extract from this ${role} message:\n\n${text}` })
     return parseExtraction(JSON.parse(raw))
   } catch (err) {
     console.warn(JSON.stringify({ event: 'sentinel_extraction_failed', error: err instanceof Error ? err.name : 'unknown' }))
